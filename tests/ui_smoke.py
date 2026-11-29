@@ -11,7 +11,7 @@ if len(sys.argv) > 2:
     js = open(sys.argv[2], encoding='utf-8').read()
     src = re.sub(r'<script src="https://cdnjs[^>]*></script>', lambda m: '<script>' + js + '</script>', src)
 page = os.path.join(tempfile.mkdtemp(), 'p.html'); open(page, 'w', encoding='utf-8').write(src)
-TABS = ['overview', 'sales', 'waste', 'sku', 'store', 'demand', 'action']
+TABS = ['overview', 'sales', 'waste', 'sku', 'store', 'demand', 'next', 'action']
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(); problems = []; checked = 0
@@ -29,6 +29,8 @@ async def main():
                         await pg.click(f'.sw[data-s="{s}"]')
                         for t in TABS:
                             await pg.click(f'.tab[data-t="{t}"]'); checked += 1
+                            if t == 'next' and await pg.evaluate("!!ALLD.NX"):
+                                if not await pg.evaluate("!!Chart.getChart('cNx')&&Chart.getChart('cNx').data.labels.length===ALLD.NX.DIM&&document.querySelectorAll('#tNxCal tbody tr').length===ALLD.NX.DIM&&document.querySelectorAll('#tNxProd tbody tr').length>0"): problems.append((w, dept, per, s, t, 'next month'))
                             if t == 'sales':
                                 await pg.click('#segMet button[data-k="荒利益高"]'); await pg.click('#segMet button[data-k="販売高"]')
                                 if not await pg.evaluate("(()=>{const R=((ALLD.WTR||{})[DEPT]||{})[scope]||[];if(!R.length)return document.getElementById('ytSec').hidden;const c=Chart.getChart('cYt');return !!c&&c.data.datasets.length===(YTM==='amt'?2:3)&&c.data.labels.length===R.length&&document.querySelectorAll('#tYt tbody tr').length===R.length;})()"): problems.append((w, dept, per, s, t, 'weekly yoy trend'))

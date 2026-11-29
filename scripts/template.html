@@ -591,6 +591,18 @@ tr.hotw td{background:color-mix(in srgb,var(--warn-bg) 60%,transparent)}
     <div class="tw"><table id="tCal" style="min-width:1180px"></table></div>
   </section>
 
+  <!-- ===== 来月の準備（前年の来月の実績） ===== -->
+  <section class="sec" data-tab="next" id="nxSec">
+    <div class="sh"><span class="lbl">NEXT MONTH</span><h2 id="nxH">来月の準備</h2><p id="nxSub"></p></div>
+    <p class="note caution" id="nxNote"></p>
+    <div class="kpis k4" id="nxKpi"></div>
+    <div class="panel"><div class="ph"><h3 id="nxDT">前年 日別 販売高</h3><div class="legend"><span><i style="background:var(--ly)"></i>平日</span><span><i style="background:var(--f-sat)"></i>土曜</span><span><i style="background:var(--f-sun)"></i>日曜・祝日</span><span><i style="background:var(--bad);height:3px"></i>廃棄率（右目盛）</span></div></div>
+      <div class="cv tall"><canvas id="cNx" role="img" aria-label="前年の来月 日別の販売高と廃棄率"></canvas></div></div>
+    <div class="tw"><table id="tNxCat" style="min-width:900px"></table></div>
+    <div class="tw"><table id="tNxCal" style="min-width:900px"></table></div>
+    <div class="tw"><table id="tNxProd" style="min-width:900px"></table></div>
+  </section>
+
   <!-- ===== TAB 7 アクション・教訓 ===== -->
   <section class="sec" data-tab="action" id="ctrSec">
     <div class="sh"><span class="lbl">ACTION CENTER</span><h2>改善アクション・教訓</h2><p id="ctrSub"></p></div>
@@ -713,12 +725,12 @@ function labelTables(){
     tb.querySelectorAll('tbody tr').forEach(tr=>[...tr.children].forEach((td,i)=>{td.dataset.label=hs[i]||''}));});
 }
 // ===== TAB =====
-const TABS=[['overview','総合'],['sales','売上・荒利益'],['waste','廃棄'],['sku','単品別 生産判断'],['store','店舗別'],['demand','需要予測・カレンダー'],['action','アクション・教訓']];
+const TABS=[['overview','総合'],['sales','売上・荒利益'],['waste','廃棄'],['sku','単品別 生産判断'],['store','店舗別'],['demand','需要予測・カレンダー'],['next','来月の準備'],['action','アクション・教訓']];
 let TAB=(()=>{try{const h=(location.hash||'').match(/t=(\w+)/);if(h&&TABS.some(t=>t[0]===h[1]))return h[1];}catch(e){}return 'overview';})();
 let HICNT=0;
 function tabBar(){
   const el=document.getElementById('tabs');
-  el.innerHTML=TABS.map(([k,l],i)=>`<button class="tab" role="tab" data-t="${k}" aria-selected="${k===TAB}"><span class="no">${i+1}</span>${l}${k==='action'&&HICNT?`<span class="cnt" title="優先度「高」の件数">${HICNT}</span>`:''}</button>`).join('');
+  el.innerHTML=TABS.filter(([k])=>k!=='next'||(ALLD&&ALLD.NX)).map(([k,l],i)=>{if(k==='next'&&ALLD&&ALLD.NX)l=ALLD.NX.MO+'月の準備';return [k,l,i];}).map(([k,l,i])=>`<button class="tab" role="tab" data-t="${k}" aria-selected="${k===TAB}"><span class="no">${i+1}</span>${l}${k==='action'&&HICNT?`<span class="cnt" title="優先度「高」の件数">${HICNT}</span>`:''}</button>`).join('');
   el.querySelectorAll('.tab').forEach(b=>b.onclick=()=>setTab(b.dataset.t));
 }
 function showTab(){document.querySelectorAll('[data-tab]').forEach(e=>e.hidden=e.dataset.tab!==TAB);}
@@ -1729,10 +1741,57 @@ function drawYt(){
     `前年は<b>同じ日付</b>（曜日の並びは違います）。今年・前年の両方にデータがある店舗・日だけで計算し、3日未満の週は出していません。廃棄高は${DEPT==='FF'?'マチカフェを除きます（廃棄が出ないため）':'弁当・調理パン・惣菜の合計です'}。週は月曜始まりで、上の「期間」の切り替えには連動しません。${wks?'店舗数が少ない週は、一部の店の今年か前年のデータがない週です（その店は、その日だけ比べていません）。':''}前の月のCSVも data/ に残しておくと、その週まで線が伸びます。`;
   labelTables();
 }
+// ===== 来月の準備：前年の来月の実績 ＋ 参考の見込み（前年の来月 × 今月の前年比） =====
+function drawNext(){
+  const X=ALLD.NX,sec=document.getElementById('nxSec');if(!X||!X[DEPT]||!X[DEPT][scope]){sec.querySelectorAll('.panel,.tw,.kpis').forEach(e=>e.hidden=true);document.getElementById('nxNote').textContent='この店舗・部門の前年'+(X?X.MO:'')+'月のデータがありません。';return;}
+  sec.querySelectorAll('.panel,.tw,.kpis').forEach(e=>e.hidden=false);
+  const S=X[DEPT][scope],M=X.MO,DM=X.DIM,N=ALLD.meta.N,nm=isAll()?`全店（${NS}店舗合計）`:scope,sum=a=>a.reduce((t,v)=>t+(v||0),0);
+  const C=A[scope],cs=salesCalc(C,'販売高',1,N,N),cg=salesCalc(C,'荒利益高',1,N,N),rs=cs.r,rg=cg.r;
+  const dS=S.daily.販売高,dG=S.daily.荒利益高,days=dS.filter(v=>v!=null).length,ls=sum(dS),lg=sum(dG),wq=sum(S.ncd.廃棄数),ws=sum(S.ncd.販売数),wy=sum(S.ncd.廃棄高),wr=(wq+ws)?wq/(wq+ws)*100:null;
+  const cur=S.curTot,cd=S.curDays||1,gr=cur.販売高?(ls/days)/(cur.販売高/cd)*100:null;
+  document.getElementById('nxH').textContent=`${M}月の準備（${X.LY}年${M}月の実績から）`;
+  document.getElementById('nxSub').textContent=`${nm}・${DEPT}　${X.LY}年${M}/1〜${DM}（${days}日）の実績`;
+  document.getElementById('nxNote').innerHTML=`${X.Y}年${M}月の実績はまだありません。ここは<b>前年${M}月の実績</b>です。「見込み」は参考値で、前年${M}月 × 今年${MO}月の前年比（${MO}/1〜${N}の同じ日付：販売 ${rs==null?'—':(rs*100).toFixed(1)+'%'}・荒利 ${rg==null?'—':(rg*100).toFixed(1)+'%'}）で計算しています。天気・新商品・セールは入っていません。`;
+  const K=[[`前年${M}月 販売高（売上）`,yen(ls),`<span class="row"><span class="num">1日あたり ${yen(ls/days)}</span></span>`,`<span class="fc">前年${MO}月の1日あたり ${yen(cur.販売高/cd)} → ${gr==null?'—':pf(gr-100)}</span>`],
+    [`前年${M}月 荒利益高`,yen(lg),`<span class="row"><span class="num">荒利益率 ${ls?(lg/ls*100).toFixed(1)+'%':'—'}</span></span>`,`<span class="fc">前年${MO}月 荒利益率 ${cur.販売高?(cur.荒利益高/cur.販売高*100).toFixed(1)+'%':'—'}</span>`],
+    [`前年${M}月 廃棄高${DEPT==='FF'?'（マチカフェ除く）':''}`,yen(wy),`<span class="row"><span class="num">廃棄率 ${wr==null?'—':wr.toFixed(1)+'%'}</span></span>`,`<span class="fc">廃棄数 ${n0(wq)}・販売数 ${n0(ws)}</span>`],
+    [`${X.Y}年${M}月 見込み（参考）`,rs==null?'—':yen(ls*rs),`<span class="row"><span class="num">荒利益高 ${rg==null?'—':yen(lg*rg)}</span></span>`,`<span class="fc">前年${M}月 × ${MO}月の前年比。実績ではありません</span>`]];
+  document.getElementById('nxKpi').innerHTML=K.map(([k,v,r1,r2])=>`<div class="kpi"><span class="k">${k}</span><span class="v num">${v}</span>${r1}${r2}</div>`).join('');
+  // 日別（前年の来月）
+  const wdL=d=>new Date(X.LY,M-1,d).getDay(),WD='日月火水木金土',wxd=d=>(X.wx||[]).find(w=>w.d===d)||{};
+  const lab=dS.map((_,i)=>`${i+1}(${WD[wdL(i+1)]})`),col=dS.map((_,i)=>{const w=wdL(i+1);return w===0?css('--f-sun'):w===6?css('--f-sat'):css('--ly');});
+  const wrd=S.ncd.廃棄数.map((q,i)=>{const sd=S.ncd.販売数[i];return q==null||!(q+sd)?null:q/(q+sd)*100;});
+  document.getElementById('nxDT').textContent=`${X.LY}年${M}月 日別 販売高（${nm}・${DEPT}）`;
+  charts.push(new Chart(document.getElementById('cNx'),{data:{labels:lab,datasets:[
+    {type:'bar',label:'販売高',data:dS,backgroundColor:col,borderRadius:2,yAxisID:'y',order:2},
+    {type:'line',label:'廃棄率',data:wrd,borderColor:css('--bad'),backgroundColor:css('--bad'),pointRadius:2,borderWidth:1.5,yAxisID:'y1',order:1,spanGaps:true}]},
+    options:{interaction:{mode:'index',intersect:false},scales:{y:{beginAtZero:true,ticks:{callback:yTick},grid:grid(),border:{display:false}},y1:{position:'right',beginAtZero:true,grid:{display:false},ticks:{callback:v=>v+'%'},border:{display:false}},x:{grid:{display:false},ticks:{autoSkip:true,maxRotation:0}}},
+      plugins:{legend:{display:false},tooltip:{callbacks:{title:x=>{const d=x[0].dataIndex+1,w=wxd(d);return `${X.LY}/${M}/${d}（${WD[wdL(d)]}）${w.tmax!=null?'　最高'+w.tmax+'℃':''}${w.rain!=null&&w.rain>=2?'・雨'+w.rain+'mm':''}`;},
+        label:x=>x.dataset.label==='廃棄率'?` 廃棄率 ${x.raw==null?'—':x.raw.toFixed(1)+'%'}`:` 販売高 ${yen(x.raw)}・荒利 ${yen(dG[x.dataIndex])}`}}}}}));
+  // カテゴリー別
+  const cats=Object.keys(S.cat),tr=v=>v==null?'—':pf(v-100);
+  document.getElementById('tNxCat').innerHTML=`<thead><tr><th>カテゴリー</th><th>前年${MO}月 1日あたり</th><th>前年${M}月 1日あたり</th><th>${MO}月→${M}月</th><th>前年${M}月 販売高</th><th>前年${M}月 販売数</th><th>前年${M}月 廃棄率</th><th>${M}月 見込み（参考）</th></tr></thead><tbody>`+
+    cats.map(c=>{const o=S.cat[c],a=(S.catCur[c]||0)/cd,b=o.販売高/days,g=a?b/a*100:null,w=(o.販売数+o.廃棄数)?o.廃棄数/(o.販売数+o.廃棄数)*100:null,noW=DEPT==='FF'&&c==='マチカフェ';
+      return `<tr><td>${c}</td><td class="num">${yen(a)}</td><td class="num">${yen(b)}</td><td class="num">${g==null?'—':`<span class="${g>=100?'up':'down'}">${tr(g)}</span>`}</td><td class="num">${yen(o.販売高)}</td><td class="num">${n0(o.販売数)}</td><td class="num"${!noW&&w>=4?' style="color:var(--bad);font-weight:700"':''}>${noW||w==null?'—':w.toFixed(1)+'%'}</td><td class="num">${rs==null?'—':yen(o.販売高*rs)}</td></tr>`;}).join('')+'</tbody>';
+  // 今年の来月カレンダー（参考の見込み）：前年の同じ曜日タイプ（平日・土・日）の平均。12/24・25・29〜31は前年の同じ日付
+  const SP=M===12?[24,25,29,30,31]:[],typ=(y,d)=>{const w=new Date(y,M-1,d).getDay();return w===0?'日':w===6?'土':'平日';};
+  const avg={};['平日','土','日'].forEach(t=>{const v=dS.map((x,i)=>[x,dG[i],i+1]).filter(([x,,d])=>x!=null&&!SP.includes(d)&&typ(X.LY,d)===t);avg[t]=v.length?{s:sum(v.map(z=>z[0]))/v.length,g:sum(v.map(z=>z[1]))/v.length,n:v.length}:null;});
+  const rows=[];for(let d=1;d<=DM;d++){const t=typ(X.Y,d),sp=SP.includes(d),b=sp?{s:dS[d-1],g:dG[d-1]}:avg[t];rows.push({d,w:WD[new Date(X.Y,M-1,d).getDay()],t,sp,s:b&&b.s!=null&&rs!=null?b.s*rs:null,g:b&&b.g!=null&&rg!=null?b.g*rg:null,ly:dS[d-1],lw:WD[wdL(d)]});}
+  const mx=Math.max(...rows.map(r=>r.s||0));
+  document.getElementById('tNxCal').innerHTML=`<caption style="text-align:left;padding:6px 2px;font-weight:600">${X.Y}年${M}月 1日ごとの見込み（参考）　平日 ${avg['平日']?yen(avg['平日'].s):'—'}・土 ${avg['土']?yen(avg['土'].s):'—'}・日 ${avg['日']?yen(avg['日'].s):'—'}（前年${M}月の1日平均${SP.length?`、${SP.map(d=>M+'/'+d).join('・')}を除く`:''}）× 前年比</caption>
+    <thead><tr><th>日付</th><th>曜日</th><th>見込み 販売高</th><th>見込み 荒利益高</th><th>もとにした前年</th><th>前年の同じ日付（参考）</th></tr></thead><tbody>`+
+    rows.map(r=>`<tr${r.sp?' style="background:var(--accent-soft)"':''}><td>${M}/${r.d}</td><td>${r.w}${r.t!=='平日'?'':''}</td><td class="num"${r.s&&r.s>=mx*0.9?' style="font-weight:700"':''}>${r.s==null?'—':yen(r.s)}</td><td class="num">${r.g==null?'—':yen(r.g)}</td><td>${r.sp?`前年 ${M}/${r.d}（${r.lw}）`:`前年の${r.t==='平日'?'平日':r.t+'曜'}平均`}</td><td class="num">${r.ly==null?'—':yen(r.ly)+`（${r.lw}）`}</td></tr>`).join('')+'</tbody>';
+  // 前年の来月 よく売れた単品
+  const P=(S.prod||[]).slice(0,30);
+  document.getElementById('tNxProd').innerHTML=`<caption style="text-align:left;padding:6px 2px;font-weight:600">前年${M}月 販売高の多い単品（上位${P.length}）</caption><thead><tr><th>順位</th><th>カテゴリー</th><th>商品名</th><th>販売数</th><th>1日あたり販売数</th><th>販売高</th><th>荒利益高</th><th>廃棄数</th><th>廃棄率</th></tr></thead><tbody>`+
+    P.map((r,i)=>{const noW=DEPT==='FF'&&r.cat==='マチカフェ',w=r.wr==null?null:r.wr*100;return `<tr><td class="num">${i+1}</td><td>${r.cat}</td><td>${r.name}</td><td class="num">${n0(r.sold)}</td><td class="num">${(r.sold/days/(isAll()?NS:1)).toFixed(1)}${isAll()?'<small>／店</small>':''}</td><td class="num">${yen(r.amt)}</td><td class="num">${yen(r.gp)}</td><td class="num">${noW?'—':n0(r.w)}</td><td class="num"${!noW&&w>=4?' style="color:var(--bad);font-weight:700"':''}>${noW||w==null?'—':w.toFixed(1)+'%'}</td></tr>`;}).join('')+'</tbody>';
+  labelTables();
+}
 function draw(){
   charts.forEach(c=>c.destroy());charts=[];base();
   // 表示中のタブのグラフだけ描く（タブを切り替えたときに draw が呼ばれる）。隠れたタブのグラフは作らない
   const on=t=>TAB===t;
+  if(on('next'))drawNext();
   if(on('demand'))drawWx();else{wxCharts.forEach(c=>c.destroy());wxCharts=[];}
   const S=A[scope],ly=css('--ly'),ty=css('--ty'),bad=css('--bad');
   if(on('sales')){

@@ -39,7 +39,7 @@ for dp in ['FF', '厨房']:
             if key in seen: continue
             seen.add(key); y, d = (lambda s: (lambda y, mo, dd: (y, (datetime.date(y, mo, dd) - datetime.date(y, MO_, 1)).days + 1))(*map(int, s.split('/'))))(r['年月日'])
             if d < 1: continue   # 前の月の行（週別トレンド用）は月の集計に入らない
-            R.append(dict(y=y, d=d, s=SN[r['店舗名']], c=c, n=clean(r['商品名']), **{k: num(r[k]) for k in M}))
+            R.append(dict(y=y, d=d, date=r['年月日'], s=SN[r['店舗名']], c=c, n=clean(r['商品名']), **{k: num(r[k]) for k in M}))
     for p in D['meta']['periods']:
         X = D[dp] if p['k'] == 'all' else D['P'][p['k']][dp]
         for sc in ['ALL'] + ST:
@@ -73,6 +73,20 @@ for dp in ['FF', '厨房']:
         rr = [r for r in R if sc == 'ALL' or r['s'] == sc]
         for k, arr in (D[dp][sc].get('ext26') or {}).items():
             for i, v in enumerate(arr): cmp(f'追加の日 {dp}{sc}{D["meta"]["N"]+1+i}{k}', sum(r[k] for r in rr if r['y'] == 2026 and r['d'] == D['meta']['N'] + 1 + i), v)
+    # 来月の準備（前年の来月）：日別・カテゴリー・単品を元のCSVと照合
+    NX = D.get('NX')
+    if NX:
+        nd = lambda r: (lambda y, mo, dd: dd if (y, mo) == (NX['LY'], NX['MO']) else None)(*map(int, r['date'].split('/')))
+        Rn = [r for r in R if r.get('date') and nd(r)]
+        for sc in ['ALL'] + ST:
+            rr = [r for r in Rn if sc == 'ALL' or r['s'] == sc]; X = NX[dp][sc]
+            for k, arr in X['daily'].items():
+                for i, v in enumerate(arr): cmp(f'来月 日別 {dp}{sc}{i+1}{k}', sum(r[k] for r in rr if nd(r) == i + 1), v)
+            for c, o in X['cat'].items():
+                for k in M: cmp(f'来月 カテゴリー {dp}{sc}{c}{k}', sum(r[k] for r in rr if r['c'] == c), o[k])
+            for pr in X['prod']:
+                z = [r for r in rr if r['n'] == pr['name'] and r['c'] == pr['cat']]
+                for k, kk in [('販売数', 'sold'), ('販売高', 'amt'), ('廃棄数', 'w'), ('荒利益高', 'gp'), ('廃棄高', 'wy')]: cmp(f'来月 単品 {dp}{sc}{pr["name"]}{k}', sum(r[k] for r in z), pr[kk])
     for p in ['p26', 'p25', 'm25']:
         for k in M: cmp(f'5店合計=全店 {dp}{p}{k}', sum(D[dp][s]['kpi'][p][k] for s in ST), D[dp]['ALL']['kpi'][p][k])
 print(f"OK {res['ok']}  NG {res['NG']}")

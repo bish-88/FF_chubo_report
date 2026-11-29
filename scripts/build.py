@@ -323,6 +323,48 @@ def wtrend(raw,catfn,cats,excl=()):
     return out
 D['WTR']={'FF':wtrend(RAW['FF'],lambda d:d.CLASS名.map(catmap),FFC,['マチカフェ']),
           '厨房':wtrend(RAW['厨房'],lambda d:d.SUBCLASS名.where(d.SUBCLASS名.isin(['弁当','惣菜','調理パン'])),['弁当','調理パン','惣菜'])}
+# ===== 来月の準備（前年の来月の実績） =====
+# data/ に前年の来月（例：11月版なら前年12月）のCSVがあれば、来月の準備用に集計する。今年の来月の実績はまだないので、
+# 「前年の来月の実績」と「前年の今月（全日）」だけを使う。見込みは画面側で 前年の来月 × 今月の前年比 として出す（参考値）。
+NMO=MO%12+1; NLY=LY if MO<12 else LY+1; NY=NLY+1; NDIM=calendar.monthrange(NY,NMO)[1]
+def nextm(raw,catfn,cats,excl):
+    df=raw[['年月日','店舗名','CLASS名','SUBCLASS名','商品名']+m+[c for c in ['天気','最高気温','降水量'] if c in raw.columns]].copy()
+    for c in m: df[c]=pd.to_numeric(df[c].astype(str).str.replace(',',''),errors='coerce').fillna(0)
+    df['date']=pd.to_datetime(df['年月日']); df['store']=df.店舗名.map(SN); df=df[df.store.isin(STORES)]
+    df['cat']=catfn(df)
+    cur=df[(df.date.dt.year==LY)&(df.date.dt.month==MO)&df.cat.isin(cats)].drop_duplicates(['年月日','店舗名','SUBCLASS名','商品名']+m)
+    nx=df[(df.date.dt.year==NLY)&(df.date.dt.month==NMO)].copy()
+    if nx.empty: return None
+    nx['d']=nx.date.dt.day; cov={d:g.store.nunique() for d,g in nx.groupby('d')}; covs={(s,d) for s,d in zip(nx.store,nx.d)}
+    nx=nx[nx.cat.isin(cats)&(nx[m]!=0).any(axis=1)].drop_duplicates(['年月日','店舗名','SUBCLASS名','商品名']+m)
+    out={}
+    for sc in ['ALL']+STORES:
+        x=nx if sc=='ALL' else nx[nx.store==sc]; c0=cur if sc=='ALL' else cur[cur.store==sc]; xn=x[~x.cat.isin(excl)]
+        g=x.groupby('d')[m].sum(); gn=xn.groupby('d')[['販売数','廃棄数','廃棄高']].sum()
+        cv=[(cov.get(d,0) if sc=='ALL' else int((sc,d) in covs)) for d in range(1,NDIM+1)]
+        o=dict(cov=cv,daily={k:[F(g[k].get(d,0)) if cv[d-1] else None for d in range(1,NDIM+1)] for k in ['販売高','荒利益高','販売数']},
+               ncd={k:[F(gn[k].get(d,0)) if cv[d-1] else None for d in range(1,NDIM+1)] for k in ['販売数','廃棄数','廃棄高']})
+        o['cat']={c:{k:F(x[x.cat==c][k].sum()) for k in m} for c in cats}
+        o['catCur']={c:F(c0[c0.cat==c]['販売高'].sum()) for c in cats}; o['curDays']=int(c0.date.dt.day.nunique())
+        o['curTot']={k:F(c0[k].sum()) for k in ['販売高','荒利益高']}
+        pr=x.groupby(['cat','商品名'])[['販売数','販売高','荒利益高','廃棄数','廃棄高']].sum().reset_index()
+        pr['wr']=pr.廃棄数/(pr.販売数+pr.廃棄数).where(lambda v:v>0)
+        pr=pr.sort_values('販売高',ascending=False).head(40)
+        o['prod']=[dict(cat=r.cat,name=' '.join(str(r.商品名).replace('●','').replace('　',' ').split()),sold=F(r.販売数),amt=F(r.販売高),gp=F(r.荒利益高),w=F(r.廃棄数),wy=F(r.廃棄高),
+                        wr=None if r.wr!=r.wr else F(r.wr)) for r in pr.itertuples() if r.cat not in excl or r.販売数>0]
+        out[sc]=o
+    # 天気（前年の来月）：その日に一番多いコード・最高気温・降水量
+    wxs=[]
+    if '天気' in nx.columns:
+        w=df[(df.date.dt.year==NLY)&(df.date.dt.month==NMO)].copy(); w['d']=w.date.dt.day
+        for d,gw in w.groupby('d'):
+            cd=gw['天気'].astype(str).str.strip("'* ").str.zfill(3); cd=cd[cd.str.match(r'^\d{3}$')]
+            tm=pd.to_numeric(gw['最高気温'],errors='coerce') if '最高気温' in gw else pd.Series(dtype=float)
+            rn=pd.to_numeric(gw['降水量'],errors='coerce') if '降水量' in gw else pd.Series(dtype=float)
+            wxs.append(dict(d=int(d),code=cd.mode().iloc[0] if len(cd) else None,tmax=None if tm.dropna().empty else F(tm.dropna().median()),rain=None if rn.dropna().empty else F(rn.dropna().median())))
+    return dict(S=out,wx=wxs)
+_nf=nextm(RAW['FF'],lambda d:d.CLASS名.map(catmap),FFC,['マチカフェ']); _nk=nextm(RAW['厨房'],lambda d:d.SUBCLASS名.where(d.SUBCLASS名.isin(['弁当','惣菜','調理パン'])),['弁当','調理パン','惣菜'],[])
+D['NX']=None if not (_nf and _nk) else {'MO':NMO,'Y':NY,'LY':NLY,'DIM':NDIM,'curMO':MO,'wx':_nf['wx'],'FF':_nf['S'],'厨房':_nk['S']}
 D['meta']['built']=datetime.date.today().isoformat()   # ページを作った日（予測の更新日として表示）
 # 改善候補（実績からの自動抽出。式は scripts/candidates.py）
 # 2026年はジャイアントポークフランク・なんこつつくね棒がホットFF→常温FFへ移ったため、この2カテゴリーの前年比は確度を下げる
