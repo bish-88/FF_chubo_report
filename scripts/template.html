@@ -598,8 +598,9 @@ tr.hotw td{background:color-mix(in srgb,var(--warn-bg) 60%,transparent)}
     <div class="nxw" id="nxWk" role="group" aria-label="週の切り替え"></div>
     <p class="note caution" id="nxNote"></p>
     <div class="kpis k4" id="nxKpi"></div>
-    <div class="panel"><div class="ph"><h3 id="nxDT">前年 日別 販売高</h3><div class="legend"><span><i style="background:var(--ly)"></i>平日</span><span><i style="background:var(--f-sat)"></i>土曜</span><span><i style="background:var(--f-sun)"></i>日曜・祝日</span><span><i style="background:var(--ty);height:3px"></i>見込み（参考・点線）</span><span><i style="background:var(--bad);height:3px"></i>前年の廃棄率（右目盛）</span></div></div>
+    <div class="panel"><div class="ph"><h3 id="nxDT">前年 日別 販売高</h3><div class="seg" id="segNxG" role="tablist" aria-label="日別・週別の切り替え"><button aria-pressed="true" data-k="day">日別</button><button aria-pressed="false" data-k="week">週別</button></div><div class="legend" id="nxLeg"></div></div>
       <div class="cv tall"><canvas id="cNx" role="img" aria-label="前年の来月 日別の販売高と廃棄率"></canvas></div></div>
+    <div class="tw" id="nxWkTw"><table id="tNxWk" style="min-width:900px"></table></div>
     <div class="tw"><table id="tNxCat" style="min-width:900px"></table></div>
     <div class="tw"><table id="tNxCal" style="min-width:900px"></table></div>
     <div class="tw"><table id="tNxProd" style="min-width:900px"></table></div>
@@ -1745,7 +1746,7 @@ function drawYt(){
 }
 // ===== 来月の準備：前年の来月の実績 ＋ 参考の見込み（前年の来月 × 今月の前年比） =====
 // 週は今年の月曜〜日曜。前年は「同じ曜日」の日（例：2026/12/1(火) ↔ 2025/12/2(火)）と比べる
-let NXW='all';
+let NXW='all',NXG='day';   // NXG：グラフを日別か週別か（月間のときだけ）
 function nxWeeks(X){
   const W=[],wd=d=>new Date(X.Y,X.MO-1,d).getDay();let d=1;
   while(d<=X.DIM){const st=d;let e=d;while(e<X.DIM&&wd(e+1)!==1)e++;W.push({k:'w'+st,d0:st,d1:e});d=e+1;}
@@ -1793,6 +1794,30 @@ function drawNext(){
   // グラフ：今年の日付ごとに、前年の同じ曜日の販売高（棒）と見込み（線）
   const wxd=d=>(X.wx||[]).find(w=>w.d===d)||{},bc=d=>{const w=wdY(d);return w===0?css('--f-sun'):w===6?css('--f-sat'):css('--ly');};
   const wrd=d=>{const l=al(d);if(!l)return null;const q=S.ncd.廃棄数[l-1],sd=S.ncd.販売数[l-1];return q==null||!(q+sd)?null:q/(q+sd)*100;};
+  // 週ごとの集計（月間の「週別」グラフと週別の表で使う）
+  const WR=W.map(w=>{const y=rng(w.d0,w.d1),l=y.map(al).filter(d=>d!=null&&S.cov[d-1]),q=at(S.ncd.廃棄数,l),sd=at(S.ncd.販売数,l);
+    return {w,y,l,ls:at(dS,l),lg:at(dG,l),wy:at(S.ncd.廃棄高,l),wr:(q+sd)?q/(q+sd)*100:null,es:sum(y.map(d=>est(d).s)),eg:sum(y.map(d=>est(d).g))};});
+  const byWk=!wk&&NXG==='week',wl=r=>`${M}/${r.w.d0}週`,wrg=r=>`${M}/${r.w.d0}〜${r.w.d1}（${WD[wdY(r.w.d0)]}〜${WD[wdY(r.w.d1)]}）`;
+  document.getElementById('segNxG').hidden=!!wk;
+  document.querySelectorAll('#segNxG button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===NXG));
+  document.getElementById('nxWkTw').hidden=!!wk;
+  document.getElementById('tNxWk').innerHTML=`<caption style="text-align:left;padding:6px 2px;font-weight:600">${X.Y}年${M}月 週別（月曜〜日曜）　行を押すとその週を表示</caption><thead><tr><th>週</th><th>今年の日付</th><th>前年の同じ曜日</th><th>前年 販売高</th><th>前年 1日あたり</th><th>前年 荒利益高</th><th>前年 廃棄率</th><th>見込み 販売高（参考）</th><th>見込み 荒利益高（参考）</th><th>見込み 1日あたり</th></tr></thead><tbody>`+
+    WR.map(r=>`<tr data-w="${r.w.k}" style="cursor:pointer"><td><b>${wl(r)}</b></td><td>${wrg(r)}</td><td>${r.l.length?`${M}/${r.l[0]}〜${r.l[r.l.length-1]}（${r.l.length}日）`:'—'}</td><td class="num">${yen(r.ls)}</td><td class="num">${r.l.length?yen(r.ls/r.l.length):'—'}</td><td class="num">${yen(r.lg)}</td><td class="num"${r.wr>=4?' style="color:var(--bad);font-weight:700"':''}>${r.wr==null?'—':r.wr.toFixed(1)+'%'}</td><td class="num">${rs==null?'—':yen(r.es)}</td><td class="num">${rg==null?'—':yen(r.eg)}</td><td class="num">${rs==null?'—':yen(r.es/r.y.length)}</td></tr>`).join('')+
+    `<tr style="font-weight:700"><td>月間</td><td>${M}/1〜${DM}</td><td>${M}/1〜${DM}（暦どおり）</td><td class="num">${yen(sum(dS))}</td><td class="num">${yen(sum(dS)/rng(1,DM).filter(d=>dS[d-1]!=null).length)}</td><td class="num">${yen(sum(dG))}</td><td class="num">${(()=>{const q=sum(S.ncd.廃棄数),sd=sum(S.ncd.販売数);return (q+sd)?(q/(q+sd)*100).toFixed(1)+'%':'—';})()}</td><td class="num">${rs==null?'—':yen(sum(rng(1,DM).map(d=>est(d).s)))}</td><td class="num">${rg==null?'—':yen(sum(rng(1,DM).map(d=>est(d).g)))}</td><td class="num">—</td></tr></tbody>`;
+  document.querySelectorAll('#tNxWk tbody tr[data-w]').forEach(tr=>tr.onclick=()=>{NXW=tr.dataset.w;draw();});
+  const lg_=(c,t,h)=>`<span><i style="background:${c}${h?';height:3px':''}"></i>${t}</span>`;
+  document.getElementById('nxLeg').innerHTML=byWk?lg_('var(--ly)','前年の同じ曜日')+lg_('var(--ty)','見込み（参考）')+lg_('var(--bad)','前年の廃棄率（右目盛）',1)
+    :lg_('var(--ly)','平日')+lg_('var(--f-sat)','土曜')+lg_('var(--f-sun)','日曜・祝日')+lg_('var(--ty)','見込み（参考・点線）',1)+lg_('var(--bad)','前年の廃棄率（右目盛）',1);
+  if(byWk){
+    document.getElementById('nxDT').textContent=`${X.Y}年${M}月 週別（月曜〜日曜）：前年の同じ曜日の販売高と見込み（${nm}・${DEPT}）`;
+    charts.push(new Chart(document.getElementById('cNx'),{data:{labels:WR.map(r=>[wl(r),`${M}/${r.w.d0}〜${r.w.d1}`]),datasets:[
+      {type:'bar',label:'前年の同じ曜日',data:WR.map(r=>r.ls),backgroundColor:css('--ly'),borderRadius:2,yAxisID:'y',order:2},
+      {type:'bar',label:'見込み（参考）',data:WR.map(r=>rs==null?null:r.es),backgroundColor:css('--ty'),borderRadius:2,yAxisID:'y',order:3},
+      {type:'line',label:'廃棄率',data:WR.map(r=>r.wr),borderColor:css('--bad'),backgroundColor:css('--bad'),pointRadius:3,borderWidth:1.5,yAxisID:'y1',order:1}]},
+      options:{interaction:{mode:'index',intersect:false},onClick:(e,el)=>{if(el.length){NXW=WR[el[0].index].w.k;draw();}},scales:{y:{beginAtZero:true,ticks:{callback:yTick},grid:grid(),border:{display:false}},y1:{position:'right',beginAtZero:true,grid:{display:false},ticks:{callback:v=>v+'%'},border:{display:false}},x:{grid:{display:false}}},
+        plugins:{legend:{display:false},tooltip:{callbacks:{title:x=>{const r=WR[x[0].dataIndex];return `${wl(r)}　${wrg(r)}　前年 ${r.l.length?M+'/'+r.l[0]+'〜'+r.l[r.l.length-1]+'（'+r.l.length+'日）':'なし'}`;},
+          label:x=>x.dataset.label==='廃棄率'?` 前年の廃棄率 ${x.raw==null?'—':x.raw.toFixed(1)+'%'}`:` ${x.dataset.label} ${x.raw==null?'—':yen(x.raw)}`}}}}}));
+  }else{
   document.getElementById('nxDT').textContent=`${X.Y}年${M}月${wk?` ${M}/${wk.d0}〜${wk.d1}`:''} 日別：前年の同じ曜日の販売高と見込み（${nm}・${DEPT}）`;
   charts.push(new Chart(document.getElementById('cNx'),{data:{labels:yD.map(d=>`${M}/${d}(${WD[wdY(d)]})`),datasets:[
     {type:'bar',label:'前年の同じ曜日',data:yD.map(d=>al(d)?dS[al(d)-1]:null),backgroundColor:yD.map(bc),borderRadius:2,yAxisID:'y',order:3},
@@ -1801,6 +1826,7 @@ function drawNext(){
     options:{interaction:{mode:'index',intersect:false},scales:{y:{beginAtZero:true,ticks:{callback:yTick},grid:grid(),border:{display:false}},y1:{position:'right',beginAtZero:true,grid:{display:false},ticks:{callback:v=>v+'%'},border:{display:false}},x:{grid:{display:false},ticks:{autoSkip:true,maxRotation:0}}},
       plugins:{legend:{display:false},tooltip:{callbacks:{title:x=>{const d=yD[x[0].dataIndex],l=al(d),w=l?wxd(l):{};return `${X.Y}/${M}/${d}（${WD[wdY(d)]}）　前年の同じ曜日 ${l?X.LY+'/'+M+'/'+l+'（'+WD[wdL(l)]+'）':'なし'}${w.tmax!=null?'・最高'+w.tmax+'℃':''}${w.rain!=null&&w.rain>=2?'・雨'+w.rain+'mm':''}`;},
         label:x=>{const d=yD[x.dataIndex],l=al(d);return x.dataset.label==='廃棄率'?` 前年の廃棄率 ${x.raw==null?'—':x.raw.toFixed(1)+'%'}`:x.dataset.label==='見込み（参考）'?` 見込み ${x.raw==null?'—':yen(x.raw)}（${est(d).sp?'前年の同じ日付':'前年の'+est(d).t+'平均'} × 前年比）`:` 前年 ${yen(x.raw)}・荒利 ${l?yen(dG[l-1]):'—'}`;}}}}}}));
+  }
   // カテゴリー別
   const cats=Object.keys(S.cat),tr=v=>v==null?'—':pf(v-100),pl=wk?'前年の同じ曜日':`前年${M}月`;
   document.getElementById('tNxCat').innerHTML=`<thead><tr><th>カテゴリー</th><th>前年${MO}月 1日あたり</th><th>${pl} 1日あたり</th><th>${MO}月→${wk?'この週':M+'月'}</th><th>${pl} 販売高</th><th>${pl} 販売数</th><th>${wk?'1日あたり 販売数':pl+' 廃棄数'}</th><th>${pl} 廃棄率</th><th>見込み（参考）</th></tr></thead><tbody>`+
@@ -1971,7 +1997,7 @@ function draw(){
   if(on('store')&&A.stores)drawStoreRank();
 }
 function seg(id,set){document.querySelectorAll('#'+id+' button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#'+id+' button').forEach(x=>x.setAttribute('aria-pressed',x===b));set(b.dataset.k);draw()})}
-let GRAIN='day';seg('segGrain',k=>GRAIN=k);seg('segYt',k=>YTM=k);seg('segYtMet',k=>YTK=k);seg('segDow',k=>{DOWK=k;renderDow();});seg('segMix',k=>mixK=k);seg('segMet',k=>{MK=k;renderSalesTop();});seg('segWaste',k=>wasteK=k);seg('segSc',k=>SCM=k);
+let GRAIN='day';seg('segGrain',k=>GRAIN=k);seg('segYt',k=>YTM=k);seg('segYtMet',k=>YTK=k);seg('segDow',k=>{DOWK=k;renderDow();});seg('segMix',k=>mixK=k);seg('segMet',k=>{MK=k;renderSalesTop();});seg('segWaste',k=>wasteK=k);seg('segSc',k=>SCM=k);seg('segNxG',k=>NXG=k);
 
 // ===== コピー機能（PowerPoint・Excel貼り付け用） =====
 const ICON='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>';

@@ -35,6 +35,9 @@ async def main():
                                     await pg.click(f'#nxWk .pb[data-w="{wk}"]')
                                     if not await pg.evaluate("(()=>{const W=nxWeeks(ALLD.NX),k=NXW,w=W.find(x=>x.k===k),n=w?w.d1-w.d0+1:ALLD.NX.DIM;return Chart.getChart('cNx').data.labels.length===n&&document.querySelectorAll('#tNxCal tbody tr').length===n&&document.querySelectorAll('#tNxProd tbody tr').length>0&&document.getElementById('per').hidden;})()"): problems.append((w, dept, per, s, t, 'next week '+wk))
                                 await pg.click('#nxWk .pb[data-w="all"]')
+                                await pg.click('#segNxG button[data-k="week"]')
+                                if not await pg.evaluate("Chart.getChart('cNx').data.labels.length===nxWeeks(ALLD.NX).length&&document.querySelectorAll('#tNxWk tbody tr[data-w]').length===nxWeeks(ALLD.NX).length"): problems.append((w, dept, per, s, t, 'next weekly grain'))
+                                await pg.click('#segNxG button[data-k="day"]')
                             if t == 'sales':
                                 await pg.click('#segMet button[data-k="荒利益高"]'); await pg.click('#segMet button[data-k="販売高"]')
                                 if not await pg.evaluate("(()=>{const R=((ALLD.WTR||{})[DEPT]||{})[scope]||[];if(!R.length)return document.getElementById('ytSec').hidden;const c=Chart.getChart('cYt');return !!c&&c.data.datasets.length===(YTM==='amt'?2:3)&&c.data.labels.length===R.length&&document.querySelectorAll('#tYt tbody tr').length===R.length;})()"): problems.append((w, dept, per, s, t, 'weekly yoy trend'))
