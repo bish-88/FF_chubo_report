@@ -84,6 +84,12 @@ for dp in ['FF', '厨房']:
                 for i, v in enumerate(arr): cmp(f'来月 日別 {dp}{sc}{i+1}{k}', sum(r[k] for r in rr if nd(r) == i + 1), v)
             for c, o in X['cat'].items():
                 for k in M: cmp(f'来月 カテゴリー {dp}{sc}{c}{k}', sum(r[k] for r in rr if r['c'] == c), o[k])
+            for c, o in X['catd'].items():
+                for k, arr in o.items():
+                    for i, v in enumerate(arr): cmp(f'来月 カテゴリー日別 {dp}{sc}{c}{i+1}{k}', sum(r[k] for r in rr if r['c'] == c and nd(r) == i + 1), v)
+            for pr in X['prodd']:
+                for k, kk in [('販売数', 'sold'), ('販売高', 'amt'), ('廃棄数', 'w')]:
+                    for i, v in enumerate(pr[kk]): cmp(f'来月 単品日別 {dp}{sc}{pr["name"]}{i+1}{k}', sum(r[k] for r in rr if r['n'] == pr['name'] and r['c'] == pr['cat'] and nd(r) == i + 1), v)
             for pr in X['prod']:
                 z = [r for r in rr if r['n'] == pr['name'] and r['c'] == pr['cat']]
                 for k, kk in [('販売数', 'sold'), ('販売高', 'amt'), ('廃棄数', 'w'), ('荒利益高', 'gp'), ('廃棄高', 'wy')]: cmp(f'来月 単品 {dp}{sc}{pr["name"]}{k}', sum(r[k] for r in z), pr[kk])

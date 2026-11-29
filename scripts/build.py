@@ -345,6 +345,13 @@ def nextm(raw,catfn,cats,excl):
         o=dict(cov=cv,daily={k:[F(g[k].get(d,0)) if cv[d-1] else None for d in range(1,NDIM+1)] for k in ['販売高','荒利益高','販売数']},
                ncd={k:[F(gn[k].get(d,0)) if cv[d-1] else None for d in range(1,NDIM+1)] for k in ['販売数','廃棄数','廃棄高']})
         o['cat']={c:{k:F(x[x.cat==c][k].sum()) for k in m} for c in cats}
+        # 週ごとに見られるように、カテゴリー・単品の日別も持つ（単品は月の販売高の上位60）
+        gc=x.groupby(['cat','d'])[['販売高','販売数','廃棄数','荒利益高']].sum()
+        o['catd']={c:{k:[F(gc[k].get((c,d),0)) if cv[d-1] else None for d in range(1,NDIM+1)] for k in ['販売高','販売数','廃棄数','荒利益高']} for c in cats}
+        x2=x.assign(nm=x.商品名.map(lambda n:' '.join(str(n).replace('●','').replace('　',' ').split())))
+        tp=x2.groupby(['cat','nm']).販売高.sum().sort_values(ascending=False).head(60).index
+        gp_=x2.groupby(['cat','nm','d'])[['販売数','販売高','廃棄数']].sum()
+        o['prodd']=[dict(cat=c,name=n,**{kk:[int(round(gp_[k].get((c,n,d),0))) for d in range(1,NDIM+1)] for k,kk in [('販売数','sold'),('販売高','amt'),('廃棄数','w')]}) for c,n in tp]
         o['catCur']={c:F(c0[c0.cat==c]['販売高'].sum()) for c in cats}; o['curDays']=int(c0.date.dt.day.nunique())
         o['curTot']={k:F(c0[k].sum()) for k in ['販売高','荒利益高']}
         pr=x.groupby(['cat','商品名'])[['販売数','販売高','荒利益高','廃棄数','廃棄高']].sum().reset_index()
