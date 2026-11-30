@@ -91,7 +91,14 @@ TMAX26={d:v['tmax'] for d,v in WX_Y.items() if v.get('tmax') is not None}
 # 天気予報（吹田市、tenki.jp）。新しい予報に更新するときは forecast.json を書き換える：{"issued":"11/9 11時発表","days":[[9,"晴",20,10],...]}
 _fcp=os.path.join(DATA_DIR,'forecast.json')
 if os.path.exists(_fcp):
-    _fj=json.load(open(_fcp,encoding='utf-8')); FC_ISSUED=_fj['issued']; FC=[tuple(r) for r in _fj['days']]
+    _fj=json.load(open(_fcp,encoding='utf-8')); FC_ISSUED=_fj['issued']
+    # 日付は 23（今月の日）でも "12/1"（月/日）でもよい。翌月の日は今月1日からの通し日数（12/1 → 31）にする
+    def _fcd(v):
+        if isinstance(v,str) and '/' in v:
+            mo,dd=map(int,v.split('/')); yy=Y+1 if mo<MO else Y
+            return (datetime.date(yy,mo,dd)-datetime.date(Y,MO,1)).days+1
+        return int(v)
+    FC=[(_fcd(r[0]),)+tuple(r[1:]) for r in _fj['days']]
 else: FC_ISSUED=''; FC=[]
 fc={r[0]:r for r in FC}
 def fx(series):
@@ -372,6 +379,30 @@ def nextm(raw,catfn,cats,excl):
     return dict(S=out,wx=wxs)
 _nf=nextm(RAW['FF'],lambda d:d.CLASS名.map(catmap),FFC,['マチカフェ']); _nk=nextm(RAW['厨房'],lambda d:d.SUBCLASS名.where(d.SUBCLASS名.isin(['弁当','惣菜','調理パン'])),['弁当','調理パン','惣菜'],[])
 D['NX']=None if not (_nf and _nk) else {'MO':NMO,'Y':NY,'LY':NLY,'DIM':NDIM,'curMO':MO,'wx':_nf['wx'],'FF':_nf['S'],'厨房':_nk['S']}
+# 来週の仕込みカレンダーが月末をまたぐとき、翌月の日も入れる（前年の翌月の実績から。d は今月1日からの通し日数、m・dd は翌月の月日）
+# 見込み＝前年の翌月の同じ曜日タイプの1日平均（12月は 12/24・25・29〜31 を除き、その日は前年の同じ日付）× 今月の前年比。指数は前年の翌月の平日を100%とする
+if D['NX']:
+    _SP=[24,25,29,30,31] if NMO==12 else []; _EVN={24:'クリスマスイブ',25:'クリスマス',31:'大晦日'} if NMO==12 else {}
+    _HOLN={dd:n for (mo,dd),n in HOLIDAYS.get(NY,{}).items() if mo==NMO}; _HOLNL={dd for (mo,dd),n in HOLIDAYS.get(NLY,{}).items() if mo==NMO}
+    def _ty(y,dd,hol): w=datetime.date(y,NMO,dd).weekday(); return '日祝' if w==6 or dd in hol else '土' if w==5 else '平日'
+    for dp in ['FF','厨房']:
+        for sc in ['ALL']+STORES:
+            o=D[dp].get(sc); X=D['NX'][dp].get(sc)
+            if not o or 'cal' not in o or not X: continue
+            ST=o['st']; ds=X['daily']['販売高']; dg=X['daily']['荒利益高']
+            yoy=o['kpi']['p26']['荒利益高']/o['kpi']['p25']['荒利益高']; yoys=o['kpi']['p26']['販売高']/o['kpi']['p25']['販売高']
+            av={}
+            for t in ['平日','土','日祝']:
+                ix=[i for i in range(NDIM) if ds[i] is not None and (i+1) not in _SP and _ty(NLY,i+1,_HOLNL)==t]
+                av[t]=(sum(ds[i] for i in ix)/len(ix),sum(dg[i] for i in ix)/len(ix)) if ix else None
+            if not av['平日']: continue
+            for dd in range(1,8):
+                d=DIM+dd; typ=_ty(NY,dd,_HOLN); b=(ds[dd-1],dg[dd-1]) if dd in _SP and ds[dd-1] is not None else av[typ]
+                if not b: continue
+                f=fc.get(d); wet=bool(f and f[3]>=50); wg=1+ST['wet']['gp'] if wet else 1; wa=1+ST['wet']['amt'] if wet else 1
+                idx=b[1]*wg/av['平日'][1]; sig='risk' if wet or idx<=0.88 else 'chance' if idx>=1.08 else 'normal'
+                o['cal'].append(dict(d=d,m=NMO,dd=dd,wd='月火水木金土日'[datetime.date(NY,NMO,dd).weekday()],typ=typ,hol=_HOLN.get(dd) or _EVN.get(dd),wx=f[1] if f else None,tmax=f[2] if f else None,pop=f[3] if f else None,
+                                     wet=wet,idx=F(idx),exp=F(b[1]*wg*yoy),exps=F(b[0]*wa*yoys),sig=sig,base=f'前年{NMO}月'))
 D['meta']['built']=datetime.date.today().isoformat()   # ページを作った日（予測の更新日として表示）
 # 改善候補（実績からの自動抽出。式は scripts/candidates.py）
 # 2026年はジャイアントポークフランク・なんこつつくね棒がホットFF→常温FFへ移ったため、この2カテゴリーの前年比は確度を下げる

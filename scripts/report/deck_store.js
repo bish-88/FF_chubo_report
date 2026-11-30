@@ -27,6 +27,7 @@ const DT = d => new Date(Y, MO - 1, d), WD = '日月火水木金土';
 const wdOf = d => WD[DT(d).getDay()];
 const isOff = d => DT(d).getDay() === 0 || DT(d).getDay() === 6 || !!M.hol26[d];
 const md = d => `${MO}/${d}`;
+const cdl = r => r.m ? `${r.m}/${r.dd}` : md(r.d);   // 仕込みカレンダーの翌月の日（12/1 など）
 function cutN(w) { if (w >= 1.25) return Math.max(1, Math.floor(w * 0.8)) + '個減'; if (w >= 0.75) return '1個減'; if (w >= 0.3) return '2日に1回 1個減'; return '様子見'; }
 function cutAdv(r, unit) { if (r.wwk != null && r.wwe != null && Math.abs(r.wwe - r.wwk) >= 1) return `平日 ${cutN(r.wwk)}・土日 ${cutN(r.wwe)}`; return (unit ? unit + ' ' : '') + cutN(r.wpd); }
 
@@ -312,12 +313,12 @@ function build(scope) {
 
     // ===== 13 仕込みカレンダー =====
     const cal = S.cal.filter(r => r.d <= N + 7);   // 来週＝データ最終日の翌日から7日間（月末まで）
-    s = add(T(`来週の仕込みカレンダー（${SNAME}${cal.length ? `・${md(cal[0].d)}〜${cal[cal.length - 1].d}` : ''}）`));
+    s = add(T(`来週の仕込みカレンダー（${SNAME}${cal.length ? `・${cdl(cal[0])}〜${cdl(cal[cal.length - 1])}` : ''}）`));
     if (M.fc) s.addText(`天気予報：${M.fc}`, { x: 0.5, y: 0.92, w: 10.3, h: 0.22, fontSize: 10, color: HEX.ink3, margin: 0, isTextBox: true });
     const ctab = [[H('日付', { align: 'left' }), H('区分', { align: 'left' }), H('天気予報', { align: 'left' }), H('最高'), H('降水'), H('予想 販売高'), H('平日比（荒利）'), H('判定', { align: 'center' })]];
     cal.forEach(r => { const sg = r.sig === 'chance' ? ['チャンス', HEX.good, HEX.goodBg] : r.sig === 'risk' ? ['リスク', HEX.bad, HEX.badBg] : ['通常', HEX.ink3, 'FFFFFF'];
       const we = r.typ !== '平日' ? { fill: { color: HEX.accSoft } } : {};
-      ctab.push([Tc(`${md(r.d)}（${r.wd}）`, Object.assign({ align: 'left', bold: true }, we)), Tc(r.typ + (r.hol ? '・' + r.hol : ''), Object.assign({ align: 'left', fontSize: 10.5 }, we)), Tc(r.wx || '未確定', Object.assign({ align: 'left', fontSize: 10.5, color: r.wx ? HEX.ink : HEX.ink3 }, we)),
+      ctab.push([Tc(`${cdl(r)}（${r.wd}）`, Object.assign({ align: 'left', bold: true }, we)), Tc(r.typ + (r.hol ? '・' + r.hol : ''), Object.assign({ align: 'left', fontSize: 10.5 }, we)), Tc(r.wx || '未確定', Object.assign({ align: 'left', fontSize: 10.5, color: r.wx ? HEX.ink : HEX.ink3 }, we)),
         Tc(r.tmax != null ? r.tmax + '℃' : '—', we), Tc(r.pop != null ? r.pop + '%' : '—', we), Tc(yen(r.exps), we), Tc((r.idx * 100).toFixed(0) + '%', Object.assign({ bold: true, color: r.idx >= 1.05 ? HEX.good : r.idx <= 0.9 ? HEX.bad : HEX.ink }, we)), Tc(sg[0], { align: 'center', bold: true, color: sg[1], fill: { color: sg[2] }, fontSize: 10.5 })]); });
     if (!cal.length) ctab.push([Tc(`${MO}月の残りの日はありません。`, { align: 'left', colspan: 8, color: HEX.ink2 })]);
     s.addTable(ctab, tblOpts(0.5, 1.1, 10.3, [1.25, 1.85, 1.35, 0.8, 0.8, 1.6, 1.05, 1.6], 0.355));
@@ -327,7 +328,7 @@ function build(scope) {
     const wkA = avg26(d => !isOff(d)), satA = avg26(d => DT(d).getDay() === 6 && !M.hol26[d]), sunA = avg26(d => DT(d).getDay() === 0 || !!M.hol26[d]);
     const warn = [['土曜', satA, ST['土'].amt / ST['平日'].amt], ['日曜・祝日', sunA, ST['日祝'].amt / ST['平日'].amt]].filter(([, a, ix]) => a != null && wkA && Math.abs(a / wkA - ix) >= 0.25)
       .map(([lb, a, ix]) => `注意：${lb}の売上は前年が平日の${(ix * 100).toFixed(0)}%でしたが、今年（${MO}/1〜${N}）は平日の${(a / wkA * 100).toFixed(0)}%売れています。予想販売高より今年の実績（1日 ${yen(a)}）を目安にしてください。`);
-    note(s, `雨の日：荒利 ${rtxt(100 + ST.wet.gp * 100)}・廃棄 ${rtxt(100 + ST.wet.wy * 100)}（雨でない日＝100%）\n\n荒利益高（前年${MO}月）\n土曜：平日の${(ST['土'].idx * 100).toFixed(0)}%\n日曜・祝日：平日の${(ST['日祝'].idx * 100).toFixed(0)}%\n\n予想販売高は前年${MO}月の曜日の傾向と、今年の前年比から試算。天気は前日の予報で見直します。` + (warn.length ? '\n\n' + warn.join('\n') : ''), 11.0, 1.1, 1.83, 5.75, warn.length ? 9 : 10);
+    note(s, `雨の日：荒利 ${rtxt(100 + ST.wet.gp * 100)}・廃棄 ${rtxt(100 + ST.wet.wy * 100)}（雨でない日＝100%）\n\n荒利益高（前年${MO}月）\n土曜：平日の${(ST['土'].idx * 100).toFixed(0)}%\n日曜・祝日：平日の${(ST['日祝'].idx * 100).toFixed(0)}%\n\n予想販売高は前年${MO}月の曜日の傾向と、今年の前年比から試算${cal.some(r => r.m) ? `（${cal.find(r => r.m).m}/1からは前年${cal.find(r => r.m).m}月の曜日の傾向）` : ''}。天気は前日の予報で見直します。` + (warn.length ? '\n\n' + warn.join('\n') : ''), 11.0, 1.1, 1.83, 5.75, warn.length ? 9 : 10);
   }
   return pres;
 }
