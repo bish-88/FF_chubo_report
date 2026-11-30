@@ -390,19 +390,34 @@ if D['NX']:
             o=D[dp].get(sc); X=D['NX'][dp].get(sc)
             if not o or 'cal' not in o or not X: continue
             ST=o['st']; ds=X['daily']['販売高']; dg=X['daily']['荒利益高']
+            # 前年はその曜日タイプにほぼ売上がない（例：原田南の厨房は前年 日曜の販売なし）のに、今年は売れている → その曜日タイプは今年の今月の実績平均を使う（前年比はかけない）
+            d26=o['daily26']['販売高']; g26=o['daily26']['荒利益高']; t26={}
+            for t in ['平日','土','日祝']:
+                ix=[i for i in range(N) if d26[i] is not None and (o['cov26'][i] if isinstance(o['cov26'],list) else 1) and ('日祝' if DT(Y,i+1).weekday()==6 or (i+1) in HOL else '土' if DT(Y,i+1).weekday()==5 else '平日')==t]
+                t26[t]=(sum(d26[i] for i in ix)/len(ix),sum(g26[i] for i in ix)/len(ix),len(ix)) if ix else None
+            act=lambda t,ly,lyw: t26[t] and t26['平日'] and ly<0.2*lyw and t26[t][0]>=0.2*t26['平日'][0]
+            fixN={t:t26[t] for t in ['土','日祝'] if act(t,ST[t]['amt'],ST['平日']['amt'])}   # 今月の残りの日（前年の今月で判断）
+            for r in o['cal']:
+                if r['typ'] in fixN:
+                    wg=1+ST['wet']['gp'] if r['wet'] else 1; wa=1+ST['wet']['amt'] if r['wet'] else 1; v=fixN[r['typ']]
+                    r.update(exps=F(v[0]*wa),exp=F(v[1]*wg),idx=F(v[1]*wg/t26['平日'][1]),base=f'今年{MO}月の{r["typ"]}実績')
+                    r['sig']='risk' if r['wet'] or r['idx']<=0.88 else 'chance' if r['idx']>=1.08 else 'normal'
             yoy=o['kpi']['p26']['荒利益高']/o['kpi']['p25']['荒利益高']; yoys=o['kpi']['p26']['販売高']/o['kpi']['p25']['販売高']
             av={}
             for t in ['平日','土','日祝']:
                 ix=[i for i in range(NDIM) if ds[i] is not None and (i+1) not in _SP and _ty(NLY,i+1,_HOLNL)==t]
                 av[t]=(sum(ds[i] for i in ix)/len(ix),sum(dg[i] for i in ix)/len(ix)) if ix else None
             if not av['平日']: continue
+            fix={t:t26[t] for t in ['土','日祝'] if (av[t] is None or act(t,av[t][0],av['平日'][0])) and act(t,0,1)}   # 翌月の日（前年の翌月で判断）
+            X['tyfix']={('日' if t=='日祝' else t):dict(s=F(v[0]),g=F(v[1]),n=v[2]) for t,v in fix.items()}
             for dd in range(1,8):
-                d=DIM+dd; typ=_ty(NY,dd,_HOLN); b=(ds[dd-1],dg[dd-1]) if dd in _SP and ds[dd-1] is not None else av[typ]
+                d=DIM+dd; typ=_ty(NY,dd,_HOLN); fx_=typ in fix and dd not in _SP
+                b=(fix[typ][0],fix[typ][1]) if fx_ else (ds[dd-1],dg[dd-1]) if dd in _SP and ds[dd-1] is not None else av[typ]
                 if not b: continue
                 f=fc.get(d); wet=bool(f and f[3]>=50); wg=1+ST['wet']['gp'] if wet else 1; wa=1+ST['wet']['amt'] if wet else 1
-                idx=b[1]*wg/av['平日'][1]; sig='risk' if wet or idx<=0.88 else 'chance' if idx>=1.08 else 'normal'
+                idx=b[1]*wg/(t26['平日'][1] if fx_ else av['平日'][1]); sig='risk' if wet or idx<=0.88 else 'chance' if idx>=1.08 else 'normal'
                 o['cal'].append(dict(d=d,m=NMO,dd=dd,wd='月火水木金土日'[datetime.date(NY,NMO,dd).weekday()],typ=typ,hol=_HOLN.get(dd) or _EVN.get(dd),wx=f[1] if f else None,tmax=f[2] if f else None,pop=f[3] if f else None,
-                                     wet=wet,idx=F(idx),exp=F(b[1]*wg*yoy),exps=F(b[0]*wa*yoys),sig=sig,base=f'前年{NMO}月'))
+                                     wet=wet,idx=F(idx),exp=F(b[1]*wg*(1 if fx_ else yoy)),exps=F(b[0]*wa*(1 if fx_ else yoys)),sig=sig,base=f'今年{MO}月の{typ}実績' if fx_ else f'前年{NMO}月'))
 D['meta']['built']=datetime.date.today().isoformat()   # ページを作った日（予測の更新日として表示）
 # 改善候補（実績からの自動抽出。式は scripts/candidates.py）
 # 2026年はジャイアントポークフランク・なんこつつくね棒がホットFF→常温FFへ移ったため、この2カテゴリーの前年比は確度を下げる
