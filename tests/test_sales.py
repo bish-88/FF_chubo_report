@@ -176,19 +176,20 @@ def test_real_data():
             if r['kind'] == 'act':
                 assert abs(r['act'] - sum(day[('ALL', '販売高', 2026, d)] for d in range(r['d0'], r['d1'] + 1))) < 0.5
                 assert abs(r['s25'] - sum(day[('ALL', '販売高', 2025, d)] for d in range(r['d0'], min(r['d1'], N) + 1))) < 0.5   # 前年は10月の日だけ
-        P, C = WK[-2], WK[-1]
-        X = js([('dowRows', [D[dept]['ALL'], '荒利益高', dict(start=P['d0'], end=P['d1']), dict(start=C['d0'], end=C['d1']), D[dept]['cats']])])[0]
-        pw = {(datetime.date(2026, MO_, 1) + datetime.timedelta(days=d - 1)).weekday() for d in range(P['d0'], P['d1'] + 1)}          # 先週にもある曜日
-        assert abs(X['cTot'] - sum(day[('ALL', '荒利益高', 2026, d)] for d in range(C['d0'], C['d1'] + 1) if (datetime.date(2026, MO_, 1) + datetime.timedelta(days=d - 1)).weekday() in pw)) < 0.5      # 曜日の合計＝両方の週にある曜日の、今週の合計
-        cw = {(datetime.date(2026, MO_, 1) + datetime.timedelta(days=d - 1)).weekday() for d in range(C['d0'], C['d1'] + 1)}          # 今週にある曜日だけ（同じ曜日どうしで比べる）
-        assert abs(X['pTot'] - sum(day[('ALL', '荒利益高', 2026, d)] for d in range(P['d0'], P['d1'] + 1) if (datetime.date(2026, MO_, 1) + datetime.timedelta(days=d - 1)).weekday() in cw)) < 0.5
-        for r in X['rows']:
-            if r['diff'] is None: assert all(v is None for v in r['cat'].values()); continue   # 片方の週にない曜日は差を出さない
-            assert abs(sum(v for v in r['cat'].values()) - r['diff']) < 0.5
+        if len(WK) >= 2:   # 月の最初の週だけのときは、先週との比較はない
+            P, C = WK[-2], WK[-1]
+            X = js([('dowRows', [D[dept]['ALL'], '荒利益高', dict(start=P['d0'], end=P['d1']), dict(start=C['d0'], end=C['d1']), D[dept]['cats']])])[0]
+            pw = {(datetime.date(2026, MO_, 1) + datetime.timedelta(days=d - 1)).weekday() for d in range(P['d0'], P['d1'] + 1)}          # 先週にもある曜日
+            assert abs(X['cTot'] - sum(day[('ALL', '荒利益高', 2026, d)] for d in range(C['d0'], C['d1'] + 1) if (datetime.date(2026, MO_, 1) + datetime.timedelta(days=d - 1)).weekday() in pw)) < 0.5      # 曜日の合計＝両方の週にある曜日の、今週の合計
+            cw = {(datetime.date(2026, MO_, 1) + datetime.timedelta(days=d - 1)).weekday() for d in range(C['d0'], C['d1'] + 1)}          # 今週にある曜日だけ（同じ曜日どうしで比べる）
+            assert abs(X['pTot'] - sum(day[('ALL', '荒利益高', 2026, d)] for d in range(P['d0'], P['d1'] + 1) if (datetime.date(2026, MO_, 1) + datetime.timedelta(days=d - 1)).weekday() in cw)) < 0.5
+            for r in X['rows']:
+                if r['diff'] is None: assert all(v is None for v in r['cat'].values()); continue   # 片方の週にない曜日は差を出さない
+                assert abs(sum(v for v in r['cat'].values()) - r['diff']) < 0.5
         DM = js([('dowMatrix', [D[dept]['ALL'], '販売高', [dict(d0=p['d0'], d1=p['d1']) for p in WK], N])])[0]
         for i, r in enumerate(DM):
             ds = [d for d in range(1, N + 1) if (datetime.date(2026, MO_, 1) + datetime.timedelta(days=d - 1)).weekday() == i]
-            assert abs(r['a26'] - sum(day[('ALL', '販売高', 2026, d)] for d in ds) / len(ds)) < 1e-6
+            if ds: assert abs(r['a26'] - sum(day[('ALL', '販売高', 2026, d)] for d in ds) / len(ds)) < 1e-6   # 月の初めの週はまだない曜日がある
             ds = [d for d in range(1, D['meta'].get('DIM', 31) + 1) if datetime.date(2025, MO_, d).weekday() == i]
             assert abs(r['a25'] - sum(day[('ALL', '販売高', 2025, d)] for d in ds) / len(ds)) < 1e-6
         calls = []; keys = []

@@ -28,9 +28,14 @@ for dp in ['FF', '厨房']:
 SN = {v: k for k, v in m['sfull'].items()}
 CM = {'販売）からあげクン他　ホット', 'ホットＦＦ', '常温ＦＦ', '販売）サーマル　常温', '中華まん　什器販売'}
 M = ['販売数', '販売高', '廃棄数', '廃棄高', '荒利益高']
+# ファイルの区切り（11/30〜12/6 のように月をまたぐ週など）に関係なく、全部のCSVを読んで対象の年・月の行だけ使う
+def month_rows(dp, years):
+    df = pd.concat([pd.read_csv(f, encoding='cp932', dtype=str) for f in glob.glob(os.path.join(ROOT, 'data', dp, '*.csv'))]).drop_duplicates()
+    dt = pd.to_datetime(df.年月日)
+    return df[dt.dt.year.isin(years) & (dt.dt.month == m['MO'])].copy()
 D['ncd'] = {}
 for dp in ['FF', '厨房']:
-    df = pd.concat([pd.read_csv(f, encoding='cp932', dtype=str) for f in [f for f in glob.glob(os.path.join(ROOT, 'data', dp, '*.csv')) if pd.read_csv(f, encoding='cp932', dtype=str, nrows=1).年月日.iloc[0].startswith(f"{m['Y']}/{m['MO']}/")]]).drop_duplicates()
+    df = month_rows(dp, [m['Y']])
     for c in M: df[c] = pd.to_numeric(df[c].fillna('0').str.replace(',', '').replace('*', '0'), errors='coerce').fillna(0)
     ok = df.CLASS名.isin(CM) if dp == 'FF' else df.SUBCLASS名.isin(['弁当', '調理パン', '惣菜'])
     df = df[ok & (df[M] != 0).any(axis=1)]
@@ -46,8 +51,7 @@ for dp in ['FF', '厨房']:
 CMAP = {'販売）からあげクン他　ホット': 'からあげクン', '販売）マチカフェ': 'マチカフェ', 'ホットＦＦ': 'ホットFF', '常温ＦＦ': '常温FF', '販売）サーマル　常温': 'サーマル常温', '中華まん　什器販売': '中華まん'}
 D['tcat'] = {}
 for dp in ['FF', '厨房']:
-    fs = [f for f in glob.glob(os.path.join(ROOT, 'data', dp, '*.csv')) if pd.read_csv(f, encoding='cp932', dtype=str, nrows=1).年月日.iloc[0][:8].rstrip('/') in (f"{m['Y']}/{m['MO']}", f"{m['LY']}/{m['MO']}")]
-    df = pd.concat([pd.read_csv(f, encoding='cp932', dtype=str) for f in fs]).drop_duplicates()
+    df = month_rows(dp, [m['Y'], m['LY']])
     for c in M: df[c] = pd.to_numeric(df[c].fillna('0').str.replace(',', '').replace('*', '0'), errors='coerce').fillna(0)
     dt = pd.to_datetime(df.年月日); df = df[dt.dt.month == m['MO']].copy(); dt = pd.to_datetime(df.年月日)
     df['y'] = dt.dt.year; df['d'] = dt.dt.day; df['s'] = df.店舗名.map(SN)

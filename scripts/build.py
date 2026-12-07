@@ -61,7 +61,7 @@ def holmap(y):
     # 月の1日からの通し日数 → 祝日名（翌月の祝日も通し日数で持つ）
     return {(datetime.date(y,mo,dd)-datetime.date(y,MO,1)).days+1:n for (mo,dd),n in HOLIDAYS.get(y,{}).items() if datetime.date(y,mo,dd)>=datetime.date(y,MO,1)}
 HOL_LY=holmap(LY); HOL={d:n for d,n in holmap(Y).items()}
-EV={}
+EV={24:'クリスマスイブ',25:'クリスマス',31:'大晦日'} if MO==12 else {}   # 祝日ではないが売れ方が変わる日（仕込みカレンダーに表示）
 # 天気：CSVの「天気・降水量・最高気温・最低気温・湿度」（日ごとに全店同じ値）。値がない日は None（0にしない）
 def wxday(y):
     z=pd.concat([RAW[k] for k in RAW]); z=z[pd.to_datetime(z.年月日).dt.year==y].copy()
@@ -379,6 +379,23 @@ def nextm(raw,catfn,cats,excl):
     return dict(S=out,wx=wxs)
 _nf=nextm(RAW['FF'],lambda d:d.CLASS名.map(catmap),FFC,['マチカフェ']); _nk=nextm(RAW['厨房'],lambda d:d.SUBCLASS名.where(d.SUBCLASS名.isin(['弁当','惣菜','調理パン'])),['弁当','調理パン','惣菜'],[])
 D['NX']=None if not (_nf and _nk) else {'MO':NMO,'Y':NY,'LY':NLY,'DIM':NDIM,'curMO':MO,'wx':_nf['wx'],'FF':_nf['S'],'厨房':_nk['S']}
+# 前年はその曜日タイプにほぼ売上がない（例：原田南の厨房は前年 日曜の販売なし）のに、今年は売れている → 仕込みカレンダーのその曜日は今年の今月の実績平均を使う（前年比はかけない）
+T26={}
+for dp in ['FF','厨房']:
+    for sc in ['ALL']+STORES:
+        o=D[dp].get(sc)
+        if not o or 'cal' not in o: continue
+        ST=o['st']; d26=o['daily26']['販売高']; g26=o['daily26']['荒利益高']; t26={}
+        for t in ['平日','土','日祝']:
+            ix=[i for i in range(N) if d26[i] is not None and o['cov26'][i] and ('日祝' if DT(Y,i+1).weekday()==6 or (i+1) in HOL else '土' if DT(Y,i+1).weekday()==5 else '平日')==t]
+            t26[t]=(sum(d26[i] for i in ix)/len(ix),sum(g26[i] for i in ix)/len(ix),len(ix)) if ix else None
+        T26[(dp,sc)]=t26
+        fixN={t:t26[t] for t in ['土','日祝'] if t26[t] and t26['平日'] and ST[t]['amt']<0.2*ST['平日']['amt'] and t26[t][0]>=0.2*t26['平日'][0]}
+        for r in o['cal']:
+            if r['typ'] in fixN:
+                wg=1+ST['wet']['gp'] if r['wet'] else 1; wa=1+ST['wet']['amt'] if r['wet'] else 1; v=fixN[r['typ']]
+                r.update(exps=F(v[0]*wa),exp=F(v[1]*wg),idx=F(v[1]*wg/t26['平日'][1]),base=f'今年{MO}月の{r["typ"]}実績')
+                r['sig']='risk' if r['wet'] or r['idx']<=0.88 else 'chance' if r['idx']>=1.08 else 'normal'
 # 来週の仕込みカレンダーが月末をまたぐとき、翌月の日も入れる（前年の翌月の実績から。d は今月1日からの通し日数、m・dd は翌月の月日）
 # 見込み＝前年の翌月の同じ曜日タイプの1日平均（12月は 12/24・25・29〜31 を除き、その日は前年の同じ日付）× 今月の前年比。指数は前年の翌月の平日を100%とする
 if D['NX']:
@@ -390,18 +407,7 @@ if D['NX']:
             o=D[dp].get(sc); X=D['NX'][dp].get(sc)
             if not o or 'cal' not in o or not X: continue
             ST=o['st']; ds=X['daily']['販売高']; dg=X['daily']['荒利益高']
-            # 前年はその曜日タイプにほぼ売上がない（例：原田南の厨房は前年 日曜の販売なし）のに、今年は売れている → その曜日タイプは今年の今月の実績平均を使う（前年比はかけない）
-            d26=o['daily26']['販売高']; g26=o['daily26']['荒利益高']; t26={}
-            for t in ['平日','土','日祝']:
-                ix=[i for i in range(N) if d26[i] is not None and (o['cov26'][i] if isinstance(o['cov26'],list) else 1) and ('日祝' if DT(Y,i+1).weekday()==6 or (i+1) in HOL else '土' if DT(Y,i+1).weekday()==5 else '平日')==t]
-                t26[t]=(sum(d26[i] for i in ix)/len(ix),sum(g26[i] for i in ix)/len(ix),len(ix)) if ix else None
-            act=lambda t,ly,lyw: t26[t] and t26['平日'] and ly<0.2*lyw and t26[t][0]>=0.2*t26['平日'][0]
-            fixN={t:t26[t] for t in ['土','日祝'] if act(t,ST[t]['amt'],ST['平日']['amt'])}   # 今月の残りの日（前年の今月で判断）
-            for r in o['cal']:
-                if r['typ'] in fixN:
-                    wg=1+ST['wet']['gp'] if r['wet'] else 1; wa=1+ST['wet']['amt'] if r['wet'] else 1; v=fixN[r['typ']]
-                    r.update(exps=F(v[0]*wa),exp=F(v[1]*wg),idx=F(v[1]*wg/t26['平日'][1]),base=f'今年{MO}月の{r["typ"]}実績')
-                    r['sig']='risk' if r['wet'] or r['idx']<=0.88 else 'chance' if r['idx']>=1.08 else 'normal'
+            t26=T26[(dp,sc)]; act=lambda t,ly,lyw: t26[t] and t26['平日'] and ly<0.2*lyw and t26[t][0]>=0.2*t26['平日'][0]
             yoy=o['kpi']['p26']['荒利益高']/o['kpi']['p25']['荒利益高']; yoys=o['kpi']['p26']['販売高']/o['kpi']['p25']['販売高']
             av={}
             for t in ['平日','土','日祝']:

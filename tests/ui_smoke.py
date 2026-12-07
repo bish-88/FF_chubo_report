@@ -28,6 +28,7 @@ async def main():
                     for s in ['ALL'] + await pg.evaluate("ALLD.meta.stores||['上新田','朝日町','元町一','豊津中','青山台']"):
                         await pg.click(f'.sw[data-s="{s}"]')
                         for t in TABS:
+                            if not await pg.locator(f'.tab[data-t="{t}"]').count(): continue   # 来月の準備は前年の来月のデータがあるときだけ
                             await pg.click(f'.tab[data-t="{t}"]'); checked += 1
                             if t == 'next' and await pg.evaluate("!!ALLD.NX"):
                                 if not await pg.evaluate("!!Chart.getChart('cNx')&&Chart.getChart('cNx').data.labels.length===ALLD.NX.DIM&&document.querySelectorAll('#tNxCal tbody tr').length===ALLD.NX.DIM&&document.querySelectorAll('#tNxProd tbody tr').length>0"): problems.append((w, dept, per, s, t, 'next month'))
@@ -46,7 +47,8 @@ async def main():
                                 await pg.click('#segGrain button[data-k="dow"]')
                                 if not await pg.evaluate("Chart.getChart('cDaily').data.labels.length===7&&document.querySelectorAll('#tDowTrend tbody tr').length===7"): problems.append((w, dept, per, s, t, 'dow view'))
                                 await pg.click('#segGrain button[data-k="day"]')
-                                for k in ['荒利益高', '廃棄高', '販売高']: await pg.click(f'#segDow button[data-k="{k}"]')
+                                for k in ['荒利益高', '廃棄高', '販売高']:
+                                    if await pg.is_visible(f'#segDow button[data-k="{k}"]'): await pg.click(f'#segDow button[data-k="{k}"]')   # 週が1つだけの月は曜日別の先週比を出さない
                                 ok = await pg.evaluate("Chart.getChart('cDaily').data.datasets.length===3&&document.getElementById('salesKpi').children.length===4")
                                 if not ok: problems.append((w, dept, per, s, t, 'sales charts/KPI'))
                             if t == 'overview':
