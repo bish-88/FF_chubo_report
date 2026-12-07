@@ -26,13 +26,26 @@ const short = (s, n) => { s = s.replace(/^(ＦＦ|ＨＯＴ)\s*/, ''); return n 
 const DT = d => new Date(Y, MO - 1, d), WD = '日月火水木金土';
 const wdOf = d => WD[DT(d).getDay()];
 const isOff = d => DT(d).getDay() === 0 || DT(d).getDay() === 6 || !!M.hol26[d];
-const md = d => `${MO}/${d}`;
+const md = d => { const t = DT(d); return `${t.getMonth() + 1}/${t.getDate()}`; };   // 0以下の日は前の月（11/30 など）
 const cdl = r => r.m ? `${r.m}/${r.dd}` : md(r.d);   // 仕込みカレンダーの翌月の日（12/1 など）
 function cutN(w) { if (w >= 1.25) return Math.max(1, Math.floor(w * 0.8)) + '個減'; if (w >= 0.75) return '1個減'; if (w >= 0.3) return '2日に1回 1個減'; return '様子見'; }
 function cutAdv(r, unit) { if (r.wwk != null && r.wwe != null && Math.abs(r.wwe - r.wwk) >= 1) return `平日 ${cutN(r.wwk)}・土日 ${cutN(r.wwe)}`; return (unit ? unit + ' ' : '') + cutN(r.wpd); }
 
+// 月の最初の週が途中から始まるとき（例：12/1〜6）は、前の月の日も入れた月曜〜日曜の今週・先週を使う（ビルドで D.DP を作る）
+if (D.DP && !M.periods.some(p => p.tag === '先週')) {
+  D.DP.periods.forEach(p => { M.periods.push(p); D.P[p.k] = D.DP.P[p.k]; });
+  Object.assign(M.hol26, D.DP.hol26);
+  // 前の月の日の値を、今月の日別の配列の「マイナスの番号」に入れる（11/30 → arr[-1]）。配列の長さ・合計には入らないので、月の集計には影響しない
+  for (const dp of ['FF', '厨房']) for (const [sc, pv] of Object.entries(D.DP.prev[dp])) {
+    const S = D[dp][sc]; if (!S) continue;
+    for (const [d, v] of Object.entries(pv.cov26)) S.cov26[+d - 1] = v;
+    for (const [k, o] of Object.entries(pv.daily26)) for (const [d, v] of Object.entries(o)) S.daily26[k][+d - 1] = v;
+    for (const [c, ko] of Object.entries(pv.dcat26)) for (const [k, o] of Object.entries(ko)) if (S.dcat26[c] && S.dcat26[c][k]) for (const [d, v] of Object.entries(o)) S.dcat26[c][k][+d - 1] = v;
+    const NC = D.ncd[dp][sc]; for (const [k, o] of Object.entries(pv.ncd)) for (const [d, v] of Object.entries(o)) NC[k][+d - 1] = v;
+  }
+}
 const PER = Object.fromEntries(M.periods.map(p => [p.k, p]));
-const CUR = M.periods.find(p => p.tag === '今週'), PRV = M.periods.find(p => p.tag === '先週');
+const CUR = [...M.periods].reverse().find(p => p.tag === '今週'), PRV = M.periods.find(p => p.tag === '先週');
 const wkLabel = p => `${md(p.d0)}（${wdOf(p.d0)}）〜${md(p.d1)}（${wdOf(p.d1)}）・${p.n}日間`;
 
 function build(scope) {
@@ -152,6 +165,105 @@ function build(scope) {
     s.addTable(mvT('下がった単品 TOP5', mv.filter(r => r.d < 0).sort((a, b) => a.d - b.d).slice(0, 5), HEX.bad, HEX.badBg), tblOpts(7.75, 3.65, 5.08, [2.0, 1.55, 0.68, 0.85], 0.31));
     const cd = cats.map(c => ({ c, d: SC.cat.p26[c].販売高 - SP.cat.p26[c].販売高 })).sort((a, b) => b.d - a.d);
     note(s, `売上は先週より ${syen(c1.販売高 - c0.販売高)}（先週比 ${rtxt(ratio(c1.販売高, c0.販売高))}）、荒利益高は ${syen(c1.荒利益高 - c0.荒利益高)}（${rtxt(ratio(c1.荒利益高, c0.荒利益高))}）。前年の同じ日付と比べると 売上 ${rtxt(ratio(c1.販売高, cL.販売高))}・荒利 ${rtxt(ratio(c1.荒利益高, cL.荒利益高))}。\n一番伸びたカテゴリーは ${cd[0].c}（${syen(cd[0].d)}）、一番落ちたのは ${cd[cd.length - 1].c}（${syen(cd[cd.length - 1].d)}）。`, 0.5, yCat + 0.29 * (cats.length + 1) + 0.3, 7.0, 6.85 - (yCat + 0.29 * (cats.length + 1) + 0.3), 11.5);
+
+    // ===== 作成数（販売数＋廃棄数）の前年比較（FFのみ・マチカフェ除く） =====
+    if (dp === 'FF') {
+      const mk = o => o ? o.販売数 + o.廃棄数 : 0, wr = (q, w) => (q + w) ? w / (q + w) * 100 : null;
+      s = add(T(`作成数の前年比較（${SNAME}・今週）`));
+      sub(s, `今週 ${wkLabel(CUR)}　vs　前年の同じ日付（${LY}年 ${CUR.range}）　｜　作成数＝販売数＋廃棄数　｜　マチカフェは除く`, 0.98);
+      const th = [[H('カテゴリー', { align: 'left' }), H('作成数 前年'), H('作成数 今年'), H('前年比'), H('作成数の差'), H('販売数 前年'), H('販売数 今年'), H('前年比'), H('廃棄数 前年'), H('廃棄数 今年'), H('廃棄率 前年'), H('廃棄率 今年'), H('先週の作成数 前年比')]];
+      const rowsK = wcats.map(c => ({ c, a: SC.cat.p26[c], l: SC.cat.p25[c], pa: SP.cat.p26[c], pl: SP.cat.p25[c] }));
+      const tot = k => wcats.reduce((t, c) => { const o = k(c); return { 販売数: t.販売数 + o.販売数, 廃棄数: t.廃棄数 + o.廃棄数 }; }, { 販売数: 0, 廃棄数: 0 });
+      rowsK.push({ c: '合計', a: tot(c => SC.cat.p26[c]), l: tot(c => SC.cat.p25[c]), pa: tot(c => SP.cat.p26[c]), pl: tot(c => SP.cat.p25[c]), t: 1 });
+      rowsK.forEach(r => { const o = r.t ? { fill: { color: HEX.accSoft }, bold: true } : {}, fs = { fontSize: 10.5 }, wa = wr(r.a.販売数, r.a.廃棄数), wl = wr(r.l.販売数, r.l.廃棄数);
+        th.push([Tc(r.c, Object.assign({ align: 'left', bold: true, color: r.t ? HEX.ink : CATCOL[r.c] }, o)), Tc(n0(mk(r.l)), Object.assign({ color: HEX.ink2 }, fs, o)), Tc(n0(mk(r.a)), Object.assign({ bold: true }, fs, o)),
+          RC(ratio(mk(r.a), mk(r.l)), false, Object.assign({}, fs, o)), DN(mk(r.a) - mk(r.l), false, Object.assign({}, fs, o)), Tc(n0(r.l.販売数), Object.assign({ color: HEX.ink2 }, fs, o)), Tc(n0(r.a.販売数), Object.assign({}, fs, o)), RC(ratio(r.a.販売数, r.l.販売数), false, Object.assign({}, fs, o)),
+          Tc(n0(r.l.廃棄数), Object.assign({ color: HEX.ink2 }, fs, o)), Tc(n0(r.a.廃棄数), Object.assign({}, fs, o)), Tc(wl == null ? '—' : wl.toFixed(1) + '%', Object.assign({ color: HEX.ink2 }, fs, o)),
+          Tc(wa == null ? '—' : wa.toFixed(1) + '%', Object.assign({ color: wa >= 4 ? HEX.bad : HEX.ink, bold: wa >= 4 }, fs, o)), RC(ratio(mk(r.pa), mk(r.pl)), false, Object.assign({}, fs, o))]); });
+      s.addTable(th, tblOpts(0.5, 1.35, 12.33, [1.25, 0.95, 0.95, 0.8, 0.95, 0.95, 0.95, 0.8, 0.9, 0.9, 0.9, 0.9, 1.13], 0.33));
+      const yC = 1.35 + 0.33 * (rowsK.length + 1) + 0.2;
+      s.addChart(pres.charts.BAR, [{ name: `${LY}年（同じ日付）`, labels: wcats, values: wcats.map(c => mk(SC.cat.p25[c])) }, { name: String(Y), labels: wcats, values: wcats.map(c => mk(SC.cat.p26[c])) }],
+        Object.assign(chartBase(), { x: 0.5, y: yC, w: 6.6, h: 6.9 - yC, barDir: 'col', barGrouping: 'clustered', chartColors: [HEX.ly, HEX.ty], showLegend: true, legendPos: 't', showTitle: true, title: `カテゴリー別 作成数（今週 ${CUR.range}）`, valAxisLabelFormatCode: '#,##0', barGapWidthPct: 60 }));
+      const R = rowsK.filter(r => !r.t), T0 = rowsK[rowsK.length - 1];
+      const over = R.filter(r => mk(r.l) && ratio(mk(r.a), mk(r.l)) - ratio(r.a.販売数, r.l.販売数) >= 3 && r.a.廃棄数 > r.l.廃棄数).map(r => r.c);
+      const under = R.filter(r => r.l.販売数 && ratio(r.a.販売数, r.l.販売数) < 100 && wr(r.a.販売数, r.a.廃棄数) != null && wr(r.a.販売数, r.a.廃棄数) < 2).map(r => r.c);
+      note(s, `作成数は全体で ${n0(mk(T0.l))}個 → ${n0(mk(T0.a))}個（前年比 ${rtxt(ratio(mk(T0.a), mk(T0.l)))}）、販売数は 前年比 ${rtxt(ratio(T0.a.販売数, T0.l.販売数))}、廃棄数は ${n0(T0.l.廃棄数)}個 → ${n0(T0.a.廃棄数)}個。\n` +
+        R.map(r => `${r.c}：作成 ${rtxt(ratio(mk(r.a), mk(r.l)))}・販売 ${rtxt(ratio(r.a.販売数, r.l.販売数))}`).join('\n') +
+        (over.length ? `\n作成の伸びが販売より大きく、廃棄も増えた：${over.join('、')}` : '') + (under.length ? `\n販売は前年を下回るが廃棄が少ない（品切れの可能性）：${under.join('、')}` : ''), 7.35, yC, 5.48, 6.9 - yC, 10.5);
+
+      // 単品（作成数の多い順）
+      s = add(T(`作成数の前年比較　単品（${SNAME}・今週）`));
+      sub(s, `今週 ${wkLabel(CUR)}　vs　前年の同じ日付　｜　作成数＝販売数＋廃棄数　｜　今週の作成数の多い順（前年は同じ商品名）`, 0.98);
+      const PR = SC.prod.filter(r => r.cat !== 'マチカフェ').map(r => ({ r, a: r.sold + r.w, l: r.sold_ly == null ? null : r.sold_ly + (r.w_ly || 0) })).sort((x, y) => y.a - x.a).slice(0, 15);
+      const tp = [[H('カテゴリー', { align: 'left' }), H('商品名', { align: 'left' }), H('作成数 前年'), H('作成数 今年'), H('前年比'), H('作成数の差'), H('販売数 前年'), H('販売数 今年'), H('廃棄数 前年'), H('廃棄数 今年'), H('廃棄率 今年')]];
+      PR.forEach(({ r, a, l }) => { const fs = { fontSize: 9.5 }, w = wr(r.sold, r.w);
+        tp.push([Tc(r.cat, Object.assign({ align: 'left', color: CATCOL[r.cat], bold: true }, fs)), Tc(short(r.name, 20), Object.assign({ align: 'left' }, fs)), Tc(l == null ? '—' : n0(l), Object.assign({ color: HEX.ink2 }, fs)), Tc(n0(a), Object.assign({ bold: true }, fs)),
+          RC(l ? ratio(a, l) : null, false, fs), l == null ? Tc('—', Object.assign({ color: HEX.ink3 }, fs)) : DN(a - l, false, fs), Tc(r.sold_ly == null ? '—' : n0(r.sold_ly), Object.assign({ color: HEX.ink2 }, fs)), Tc(n0(r.sold), fs),
+          Tc(r.w_ly == null ? '—' : n0(r.w_ly), Object.assign({ color: HEX.ink2 }, fs)), Tc(n0(r.w), fs), Tc(w == null ? '—' : w.toFixed(1) + '%', Object.assign({ color: w >= 4 ? HEX.bad : HEX.ink, bold: w >= 4 }, fs))]); });
+      if (!PR.length) tp.push([Tc('なし', { align: 'left' }), ...Array(10).fill(Tc(''))]);
+      s.addTable(tp, tblOpts(0.5, 1.35, 12.33, [1.15, 3.1, 0.92, 0.92, 0.85, 0.92, 0.92, 0.92, 0.88, 0.88, 0.87], 0.3));
+      s.addText('「—」は前年に同じ商品名がない（新商品・名前の変更）。', { x: 0.5, y: 6.7, w: 12.33, h: 0.28, fontSize: 9.5, color: HEX.ink3, margin: 0 });
+    }
+
+    // ===== 今週の残り（明日〜日曜）でいくら・何個売ればいいか =====
+    // 目標＝前年の同じ日付の売上（個数）＋ 1日〜N日の前年との差（マイナスの分）。カテゴリーは前年を上回っていれば前年並みが目標
+    // 必要作成数＝目標個数 ÷（1−今年の廃棄率）。今日（N+1日）は入れない
+    {
+      const today = N + 1, wm = d => (DT(d).getDay() + 6) % 7;
+      let t0 = N + 2, t1 = Math.min(today + (6 - wm(today)), DIM); if (t0 > t1) { t1 = Math.min(t0 + 6, DIM); }
+      const TD = []; for (let d = t0; d <= t1; d++) TD.push(d);
+      const sumD = arr => TD.reduce((a, d) => a + (arr[d - 1] || 0), 0);
+      const rec = (X, dd) => {
+        const k5 = X.kpi.p25, k6 = X.kpi.p26, TC = D.tcat[dp][dd];
+        const shA = k5.販売高 - k6.販売高, shQ = k5.販売数 - k6.販売数, lyA = sumD(X.daily25.販売高), lyQ = sumD(X.daily25.販売数);
+        const cat = cats.map(c => { const a = X.cat.p26[c], l = X.cat.p25[c], ex = A.excl.includes(c);
+          const sA = l.販売高 - a.販売高, sQ = l.販売数 - a.販売数, la = sumD(TC[String(LY)][c]), lq = sumD(TC['q' + LY][c]);
+          const tA = la + Math.max(sA, 0), tQ = lq + Math.max(sQ, 0), w = ex ? 0 : ((a.販売数 + a.廃棄数) ? a.廃棄数 / (a.販売数 + a.廃棄数) : 0);
+          return { c, ex, sA, sQ, la, lq, tA, tQ, w, mk: ex ? null : tQ / (1 - Math.min(w, 0.5)), cur: (a.販売数 + a.廃棄数) / Math.max(1, N) }; });
+        return { shA, shQ, lyA, lyQ, tA: lyA + Math.max(shA, 0), tQ: lyQ + Math.max(shQ, 0), cat, X };
+      };
+      const Rr = rec(S, scope), nD = TD.length, rng = `${md(t0)}（${wdOf(t0)}）〜${md(t1)}（${wdOf(t1)}）`;
+      if (nD) {
+        s = add(T(`${md(t0)}〜${md(t1)}　いくら・何個売ればいい？（${SNAME}）`));
+        sub(s, `目標＝前年の同じ日付（${LY}年 ${md(t0)}〜${md(t1)}）の売上・個数 ＋ ${MO}/1〜${N} に前年より少なかった分　｜　${nD}日間・${md(today)}（今日）は入れていません`, 0.98);
+        const fs = { fontSize: 10.5 }, minus = (v, unit) => v > 0 ? Tc(`-${unit === '円' ? yen(v) : n0(v) + '個'}`, Object.assign({ color: HEX.bad, bold: true }, fs)) : Tc('前年超え', Object.assign({ color: HEX.good }, fs));
+        const ct = [[H('カテゴリー', { align: 'left' }), H(`前年 金額`), H(`前年 個数`), H(`${MO}/1〜${N} 不足 金額`), H(`不足 個数`), H('目標 金額'), H('目標 個数'), H('1日あたり 個数'), H('必要 作成数'), H('作成数 1日あたり（今→必要）')]];
+        Rr.cat.forEach(o => ct.push([Tc(o.c, Object.assign({ align: 'left', bold: true, color: CATCOL[o.c] }, fs)), Tc(yen(o.la), Object.assign({ color: HEX.ink2 }, fs)), Tc(n0(o.lq) + '個', Object.assign({ color: HEX.ink2 }, fs)),
+          minus(o.sA, '円'), minus(o.sQ, '個'), Tc(yen(o.tA), Object.assign({ bold: true }, fs)), Tc(n0(o.tQ) + '個', Object.assign({ bold: true }, fs)), Tc(n0(o.tQ / nD) + '個', fs),
+          Tc(o.ex ? '—' : n0(o.mk) + '個', fs), Tc(o.ex ? '—' : `${n0(o.cur)} → ${n0(o.mk / nD)}個`, Object.assign({ bold: !o.ex && o.mk / nD - o.cur >= 1, color: !o.ex && o.mk / nD - o.cur >= 1 ? HEX.bad : HEX.ink }, fs))]));
+        const fa = { fill: { color: HEX.accSoft }, fontSize: 10.5 };
+        ct.push([Tc('全体', Object.assign({ align: 'left', bold: true }, fa)), Tc(yen(Rr.lyA), Object.assign({ color: HEX.ink2 }, fa)), Tc(n0(Rr.lyQ) + '個', Object.assign({ color: HEX.ink2 }, fa)), Tc(Rr.shA > 0 ? '-' + yen(Rr.shA) : '前年超え', Object.assign({ color: Rr.shA > 0 ? HEX.bad : HEX.good, bold: true }, fa)),
+          Tc(Rr.shQ > 0 ? '-' + n0(Rr.shQ) + '個' : '前年超え', Object.assign({ color: Rr.shQ > 0 ? HEX.bad : HEX.good, bold: true }, fa)), Tc(yen(Rr.tA), Object.assign({ bold: true }, fa)), Tc(n0(Rr.tQ) + '個', Object.assign({ bold: true }, fa)), Tc(n0(Rr.tQ / nD) + '個', fa), Tc('', fa), Tc('', fa)]);
+        s.addTable(ct, tblOpts(0.5, 1.35, 12.33, [1.2, 1.15, 1.05, 1.25, 1.0, 1.2, 1.1, 1.05, 1.1, 2.23], 0.33));
+        const y2 = 1.35 + 0.33 * (cats.length + 2) + 0.25;
+        const dt = [[H('日付', { align: 'left' }), ...TD.map(d => H(`${md(d)}（${wdOf(d)}）`)), H('合計')]];
+        const share = d => Rr.lyA ? (S.daily25.販売高[d - 1] || 0) / Rr.lyA : 1 / nD, shareQ = d => Rr.lyQ ? (S.daily25.販売数[d - 1] || 0) / Rr.lyQ : 1 / nD;
+        dt.push([Tc('前年 金額', { align: 'left', bold: true }), ...TD.map(d => Tc(yen(S.daily25.販売高[d - 1] || 0), { color: HEX.ink2, fontSize: 10 })), Tc(yen(Rr.lyA), { color: HEX.ink2 })]);
+        dt.push([Tc('目標 金額', { align: 'left', bold: true }), ...TD.map(d => Tc(yen(Rr.tA * share(d)), { bold: true, fontSize: 10 })), Tc(yen(Rr.tA), { bold: true })]);
+        dt.push([Tc('前年 個数', { align: 'left', bold: true }), ...TD.map(d => Tc(n0(S.daily25.販売数[d - 1] || 0) + '個', { color: HEX.ink2, fontSize: 10 })), Tc(n0(Rr.lyQ) + '個', { color: HEX.ink2 })]);
+        dt.push([Tc('目標 個数', { align: 'left', bold: true }), ...TD.map(d => Tc(n0(Rr.tQ * shareQ(d)) + '個', { bold: true, fontSize: 10 })), Tc(n0(Rr.tQ) + '個', { bold: true })]);
+        s.addTable(dt, tblOpts(0.5, y2, 12.33, [1.3, ...TD.map(() => (12.33 - 1.3 - 1.3) / nD), 1.3], 0.31));
+        const y3 = y2 + 0.31 * 5 + 0.2;
+        note(s, `${md(t0)}〜${md(t1)} は 前年 ${yen(Rr.lyA)}・${n0(Rr.lyQ)}個。${MO}/1〜${N} は前年より ${Rr.shA > 0 ? yen(Rr.shA) + '・' : ''}${Rr.shQ > 0 ? n0(Rr.shQ) + '個' : ''}${Rr.shA > 0 || Rr.shQ > 0 ? ' 少ないので' : ' 多いので'}、目標は ${yen(Rr.tA)}・${n0(Rr.tQ)}個（1日あたり ${yen(Rr.tA / nD)}・${n0(Rr.tQ / nD)}個）。\n` +
+          `カテゴリー別の目標は「前年＋そのカテゴリーの不足分」（前年を超えているカテゴリーは前年並み）。必要作成数＝目標個数 ÷（1−今年の廃棄率）、今の作成数＝${MO}/1〜${N}の1日平均。日別の目標は前年の日別の比率で分けています。`, 0.5, y3, 12.33, Math.max(0.7, 6.95 - y3), 10.5);
+        if (isAll) {   // 店舗別
+          s = add(T(`${md(t0)}〜${md(t1)}　いくら・何個売ればいい？　店舗別（${dp}）`));
+          sub(s, `目標＝前年の同じ日付の売上・個数 ＋ ${MO}/1〜${N} に前年より少なかった分（前年を超えている店舗は前年並み）`, 0.98);
+          const mc = cats.filter(c => !A.excl.includes(c)).slice(0, 3);
+          const st = [[H('店舗', { align: 'left' }), H('前年 金額'), H('前年 個数'), H(`${MO}/1〜${N} 不足 金額`), H('不足 個数'), H('目標 金額'), H('目標 個数'), H('1日あたり 金額'), ...mc.map(c => H(`${c} 作成/日`))]];
+          STORES.forEach(sn => { const X = D[dp][sn]; if (!X) return; const R2 = rec(X, sn), f2 = { fontSize: 10 };
+            st.push([Tc(sn, Object.assign({ align: 'left', bold: true }, f2)), Tc(yen(R2.lyA), Object.assign({ color: HEX.ink2 }, f2)), Tc(n0(R2.lyQ) + '個', Object.assign({ color: HEX.ink2 }, f2)),
+              Tc(R2.shA > 0 ? '-' + yen(R2.shA) : '前年超え', Object.assign({ color: R2.shA > 0 ? HEX.bad : HEX.good, bold: R2.shA > 0 }, f2)), Tc(R2.shQ > 0 ? '-' + n0(R2.shQ) + '個' : '前年超え', Object.assign({ color: R2.shQ > 0 ? HEX.bad : HEX.good }, f2)),
+              Tc(yen(R2.tA), Object.assign({ bold: true }, f2)), Tc(n0(R2.tQ) + '個', Object.assign({ bold: true }, f2)), Tc(yen(R2.tA / nD), f2),
+              ...mc.map(c => { const o = R2.cat.find(z => z.c === c); return Tc(o && o.mk != null ? `${n0(o.cur)}→${n0(o.mk / nD)}個` : '—', f2); })]); });
+          st.push([Tc('全店', { align: 'left', bold: true, fill: { color: HEX.accSoft } }), Tc(yen(Rr.lyA), { color: HEX.ink2, fill: { color: HEX.accSoft } }), Tc(n0(Rr.lyQ) + '個', { color: HEX.ink2, fill: { color: HEX.accSoft } }),
+            Tc(Rr.shA > 0 ? '-' + yen(Rr.shA) : '前年超え', { color: Rr.shA > 0 ? HEX.bad : HEX.good, bold: true, fill: { color: HEX.accSoft } }), Tc(Rr.shQ > 0 ? '-' + n0(Rr.shQ) + '個' : '前年超え', { color: Rr.shQ > 0 ? HEX.bad : HEX.good, fill: { color: HEX.accSoft } }),
+            Tc(yen(Rr.tA), { bold: true, fill: { color: HEX.accSoft } }), Tc(n0(Rr.tQ) + '個', { bold: true, fill: { color: HEX.accSoft } }), Tc(yen(Rr.tA / nD), { fill: { color: HEX.accSoft } }), ...mc.map(() => Tc('', { fill: { color: HEX.accSoft } }))]);
+          s.addTable(st, tblOpts(0.5, 1.35, 12.33, [1.05, 1.15, 1.0, 1.25, 1.0, 1.2, 1.05, 1.1, ...mc.map(() => 3.53 / mc.length)], 0.38));
+          s.addText(`作成/日：今（${MO}/1〜${N}の1日平均）→ 目標を達成するのに必要な数（目標個数 ÷（1−今年の廃棄率）÷ ${nD}日）。全店の行の不足は、前年を超えた店舗の分を差し引いた全体の差。`, { x: 0.5, y: 1.35 + 0.38 * 9 + 0.2, w: 12.33, h: 0.3, fontSize: 10, color: HEX.ink3, margin: 0 });
+        }
+      }
+    }
 
     // ===== 5 店舗別 先週比（全店のみ） =====
     if (isAll) {

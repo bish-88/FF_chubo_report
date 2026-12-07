@@ -24,6 +24,7 @@ _d26=pd.to_datetime(pd.concat([RAW[k].年月日 for k in RAW]))
 _dy=_d26[_d26.dt.year==Y].dt.normalize().drop_duplicates(); _bym=_dy.groupby(_dy.dt.month).size()
 MO=int(os.environ.get('REPORT_MONTH') or max([mo for mo,n in _bym.items() if n>=3] or [_bym.index.max()]))
 DIM=calendar.monthrange(Y,MO)[1]   # その月の日数（11月なら30）
+PREVD=14; PREVF={}
 def read(raw,catfn,key):
     df=raw.copy()
     for c in m: df[c]=pd.to_numeric(df[c].str.replace(',',''),errors='coerce').fillna(0)
@@ -31,11 +32,14 @@ def read(raw,catfn,key):
     df=df[df.year.isin([Y,LY])]
     # 日付は「月の1日からの通し日数」で持つ（例：11/30＝30、12/1＝31）。翌月の日は週別の比較だけに使う
     df['d']=(df.date-pd.to_datetime(df.year.astype(str)+f'-{MO:02d}-01')).dt.days+1
-    df=df[(df.d>=1)&((df.year==Y)|(df.d<=DIM))]
+    df=df[(df.d>=1-PREVD)&((df.year==Y)|(df.d<=DIM))]
     df['cat']=catfn(df); df['store']=df.店舗名.map(SN)
     COV[key]=set(zip(df.year,df.store,df.d))
     df=df[(df[m]!=0).any(axis=1)&df.cat.notna()]
-    return df.drop_duplicates(['年月日','店舗名','SUBCLASS名','商品名']+m)
+    df=df.drop_duplicates(['年月日','店舗名','SUBCLASS名','商品名']+m)
+    # 前の月の最後の2週間（d は 0 以下。11/30＝0）。月の最初の週が途中から始まるとき、レポートの「先週・今週」を月曜〜日曜で作るために使う
+    PREVF[key]=df[df.d<1]
+    return df[df.d>=1]
 catmap={'販売）からあげクン他　ホット':'からあげクン','ホットＦＦ':'ホットFF','常温ＦＦ':'常温FF','販売）サーマル　常温':'サーマル常温','販売）マチカフェ':'マチカフェ','中華まん　什器販売':'中華まん'}
 FF=read(RAW['FF'],lambda d:d.CLASS名.map(catmap),'FF')
 KI=read(RAW['厨房'],lambda d:d.SUBCLASS名.where(d.SUBCLASS名.isin(['弁当','惣菜','調理パン'])),'厨房')
@@ -143,7 +147,7 @@ def dept(df,cats,excl,colors,ff,d0=1,d1=None,light=False,key=None):
     def bycat(x):
         g=x.groupby('cat')[m].sum().reindex(cats).fillna(0); return {c:{k:F(g.loc[c,k]) for k in m} for c in cats}
     def scope(x,single,stores):
-        y25=x[x.year==LY]; y26all=x[x.year==Y]; y26=y26all[y26all.d.between(d0,d1)]; sp25=y25[y25.d.between(d0,d1)]
+        y25=x[(x.year==LY)&(x.d>=1)]; y26all=x[x.year==Y]; y26=y26all[y26all.d.between(d0,d1)]; sp25=x[(x.year==LY)&x.d.between(d0,d1)]
         o={'kpi':{'p25':tot(sp25),'p26':tot(y26),'m25':tot(y25)}}
         # データがない日は None（グラフでは空白）。データがあって売れなかった日は 0
         o['daily25']={k:[F(v) if has(LY,stores,d) else None for d,v in y25.groupby('d')[k].sum().reindex(range(1,DIM+1),fill_value=0).items()] for k in ['荒利益高','廃棄高','販売数','販売高','廃棄数']}
@@ -163,7 +167,7 @@ def dept(df,cats,excl,colors,ff,d0=1,d1=None,light=False,key=None):
             o['extcat26']={c:{k:[(F(y26all[(y26all.d==d)&(y26all.cat==c)][k].sum()) if has(Y,stores,d) else None) for d in range(N+1,NX+1)] for k in ['販売高','荒利益高','廃棄高']} for c in cats}
         o['cat']={'p25':bycat(sp25),'p26':bycat(y26),'m25':bycat(y25)}
         nc=x[~x.cat.isin(excl)]
-        a=nc[(nc.year==Y)&nc.d.between(d0,d1)]; b=nc[(nc.year==LY)&nc.d.between(d0,d1)]; mm=nc[nc.year==LY]
+        a=nc[(nc.year==Y)&nc.d.between(d0,d1)]; b=nc[(nc.year==LY)&nc.d.between(d0,d1)]; mm=nc[(nc.year==LY)&(nc.d>=1)]
         p=a.groupby(['cat','商品名'])[m].sum()
         sd=a.groupby(['cat','商品名','store','d'])[['販売数','廃棄数']].sum(); sd=sd[sd.販売数+sd.廃棄数>0]
         p['sd']=sd.groupby(['cat','商品名']).size(); p['wsd']=sd.assign(z=sd.廃棄数>0).groupby(['cat','商品名']).z.sum()
@@ -183,7 +187,7 @@ def dept(df,cats,excl,colors,ff,d0=1,d1=None,light=False,key=None):
             lw=None
             if nl in pm.index and pm.loc[nl,'販売数']+pm.loc[nl,'廃棄数']>0: lw=F(pm.loc[nl,'廃棄数']/(pm.loc[nl,'販売数']+pm.loc[nl,'廃棄数']))
             rows.append(dict(cat=c,name=clean(n),amt=F(r.販売高),amt_ly=(F(pb.loc[nl,'販売高']) if nl in pb.index else None),sold=F(r.販売数),w=F(r.廃棄数),wy=F(r.廃棄高),gp=F(r.荒利益高),wr=F(wr),so=F(so),per=F(per),wpd=F(wpd),
-                sd=int(r.sd),wsd=int(r.wsd),wwk=F(r.wwk) if r.wwk==r.wwk else 0.0,wwe=F(r.wwe) if r.wwe==r.wwe else 0.0,sold_ly=(F(pb.loc[nl,'販売数']) if nl in pb.index else None),alias=(nl!=n),ly_wr=lw,v=v))
+                sd=int(r.sd),wsd=int(r.wsd),wwk=F(r.wwk) if r.wwk==r.wwk else 0.0,wwe=F(r.wwe) if r.wwe==r.wwe else 0.0,sold_ly=(F(pb.loc[nl,'販売数']) if nl in pb.index else None),w_ly=(F(pb.loc[nl,'廃棄数']) if nl in pb.index else None),alias=(nl!=n),ly_wr=lw,v=v))
         o['prod']=sorted(rows,key=lambda r:-r['gp'])
         l=mm.groupby(['cat','商品名'])[m].sum(); l=l[l.販売数+l.廃棄数>0]; l['wr']=l.廃棄数/(l.販売数+l.廃棄数)
         o['lesson']=[dict(cat=c,name=clean(n),wy=F(r.廃棄高),gp=F(r.荒利益高),wr=F(r.wr)) for (c,n),r in l.sort_values('廃棄高',ascending=False).head(10 if single else 12).iterrows()]
@@ -465,6 +469,35 @@ def daily_table(df,dept):
 D['daily']={'FF':daily_table(FF[FF.cat.isin(FFC)],'FF'),'厨房':daily_table(KI,'厨房')}
 D['P']={pp['k']:{'FF':dept(FF,FFC,[c for c in ['マチカフェ'] if c in FFC],[],True,pp['d0'],pp['d1'],True),
                  '厨房':dept(KI,['弁当','調理パン','惣菜'],[],['--c2','--c1','--c4'],False,pp['d0'],pp['d1'],True)} for pp in PERIODS[1:]}
+# ===== レポート（PDF）用：月の最初の週が途中から始まり「先週」がないとき、前の月の日も入れて月曜〜日曜の先週・今週を作る =====
+# 例：12/1〜6 のデータ → 今週＝11/30〜12/6、先週＝11/23〜29（前年は同じ日付）。ダッシュボードの期間ボタンは変えない
+D['DP']=None
+if not any(pp.get('tag')=='先週' for pp in PERIODS):
+    c0=1-DT(Y,1).weekday(); c1=min(c0+6,N); p0,p1=c0-7,c0-1
+    okd=lambda key,y,d0,d1: all(any((y,st,d) in COV[key] for st in STORES) for d in range(d0,d1+1))
+    if p0>=1-PREVD and all(okd(k,y,p0,c1) for k in ['FF','厨房'] for y in [Y]) and all(okd(k,LY,p0,c1) for k in ['FF','厨房']):
+        FFa=pd.concat([PREVF['FF'],FF]); KIa=pd.concat([PREVF['厨房'],KI])
+        def _pp(k,tag,d0,d1):
+            return dict(k=k,tag=tag,label=f"{DT(Y,d0).month}/{DT(Y,d0).day}週",d0=d0,d1=d1,n=d1-d0+1,range=RNG(d0,d1),first=wd_of(d0),last=wd_of(d1),
+                        we26=sum(DT(Y,d).weekday()>=5 or DT(Y,d) in _HOLD[Y] for d in range(d0,d1+1)),we25=sum(DT(LY,d).weekday()>=5 or DT(LY,d) in _HOLD[LY] for d in range(d0,d1+1)))
+        _HOLD={y:{datetime.date(y,mo,dd) for (mo,dd) in HOLIDAYS.get(y,{})} for y in [Y,LY]}
+        DPER=[_pp('dcw','今週',c0,c1),_pp('dpw','先週',p0,p1)]
+        D['DP']={'periods':DPER,'hol26':{str(d):HOLIDAYS[Y][(DT(Y,d).month,DT(Y,d).day)] for d in range(p0,1) if (DT(Y,d).month,DT(Y,d).day) in HOLIDAYS.get(Y,{})},
+                 'P':{pp['k']:{'FF':dept(FFa,FFC,[c for c in ['マチカフェ'] if c in FFC],[],True,pp['d0'],pp['d1'],True),
+                               '厨房':dept(KIa,['弁当','調理パン','惣菜'],[],['--c2','--c1','--c4'],False,pp['d0'],pp['d1'],True)} for pp in DPER}}
+        # 前の月の日の日別の値（d：0以下）。レポートで今月の日別の配列の前につなげる
+        prev={}
+        for dp,df_,cats_,ex_ in [('FF',PREVF['FF'],FFC,['マチカフェ']),('厨房',PREVF['厨房'],['弁当','調理パン','惣菜'],[])]:
+            prev[dp]={}
+            for sc in ['ALL']+STORES:
+                x=df_[(df_.year==Y)&df_.d.between(p0,0)]; x=x if sc=='ALL' else x[x.store==sc]; sts=STORES if sc=='ALL' else [sc]
+                cv={d:sum((Y,st,d) in COV[dp] for st in sts) for d in range(p0,1)}
+                g=x.groupby('d')[m].sum(); gc=x.groupby(['cat','d'])[['販売高','荒利益高','廃棄高','販売数']].sum(); xn=x[~x.cat.isin(ex_)].groupby('d')[['販売数','廃棄数']].sum()
+                prev[dp][sc]=dict(cov26={str(d):cv[d] for d in cv},
+                    daily26={k:{str(d):(F(g[k].get(d,0)) if cv[d] else None) for d in cv} for k in ['荒利益高','廃棄高','販売数','販売高','廃棄数']},
+                    dcat26={c:{k:{str(d):(F(gc[k].get((c,d),0)) if cv[d] else None) for d in cv} for k in ['販売高','荒利益高','廃棄高','販売数']} for c in cats_},
+                    ncd={k:{str(d):F(xn[k].get(d,0)) for d in cv} for k in ['販売数','廃棄数']})
+        D['DP']['prev']=prev
 tpl=open(os.path.join(ROOT,'scripts','template.html'),encoding='utf-8').read()
 PW=os.environ.get('REPORT_PASSWORD','')
 # 天気分析のサンプル数（注意書き用）
