@@ -515,7 +515,7 @@ if os.environ.get('DATA_ONLY'):   # 前の月のデータだけ作るとき（�
     json.dump(D,open(os.environ['DATA_ONLY'],'w',encoding='utf-8'),ensure_ascii=False,allow_nan=False); sys.exit(0)
 # 前の月も見られるように：今年のデータが3日以上ある月をそれぞれ作って D['months'] に入れる（画面上の「月」で切り替え）
 import subprocess, tempfile
-_mons=sorted(int(mo) for mo,n in _bym.items() if n>=3 and int(mo)<=MO)[-2:]   # 今の月と前の月（ページが重くなりすぎないように2か月まで）
+_mons=sorted(int(mo) for mo,n in _bym.items() if n>=3 and int(mo)<=MO)   # データのある月すべて（10月・11月・12月…）
 D['months']={}
 for mo in _mons:
     if mo==MO: continue

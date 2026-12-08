@@ -642,6 +642,7 @@ tr.hotw td{background:color-mix(in srgb,var(--warn-bg) 60%,transparent)}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
 let ALLD=__DATA__;
+let ZDATA=null;   // 圧縮したデータ（パスワードなしの版で、ページを軽くするため。scripts/zip_plain.py で入れる）
 const ENC=__ENC__;
 let DEPT='FF',A=ALLD?ALLD.FF:null;
 const METHOD={"FF": "<li>FF合計＝からあげクン・マチカフェ・ホットFF・常温FF・サーマル常温・中華まん（什器販売）の合計。マチカフェは廃棄分析・単品の生産判断からは除いています（売上・荒利益には含みます）。</li>\n<li>前年比較の名寄せ：カリパン Ｙ→ＫＹ、ＨＯＴ ジャイアントポークフランク→常温、ＨＯＴ なんこつ入りつくね棒→常温 を同一商品として比較しています。</li>\n<li>廃棄率＝廃棄数 ÷（販売数＋廃棄数）。</li>\n<li>完売日率＝販売のあった店日のうち、廃棄ゼロの割合。売り切れ時刻のデータがないため、機会ロスは推定値です。</li>\n<li>前年比は同じ日付どうし（{{M}}/1〜{{N}}）の比較です。曜日の並びは年で違います（{{WD}}）。</li>\n<li>天気：前年・今年とも、CSVに入っている日別の天気（降水量・最高／最低気温・湿度。全店共通の値）を使います。降水2mm以上を雨の日とします。予報は吹田市の{{FC}}（tenki.jp）で、降水確率50%以上を雨予報として扱います。予想荒利益高＝前年の曜日別平均 ×（雨の影響）× 今年{{N}}日間の前年比。</li>\n<li>祝日（{{HOL}}）は日曜・祝日として扱います。</li>\n<li>店舗：{{SL}}。</li>", "厨房": "<li>厨房合計＝まちかど厨房（販売）の弁当・調理パン・惣菜の合計。</li>\n<li>商品名の末尾が違う弁当（例：…弁当 と …弁当１）は、データどおり別の単品として集計しています。</li>\n<li>廃棄率＝廃棄数 ÷（販売数＋廃棄数）。</li>\n<li>完売日率＝販売のあった店日のうち、廃棄ゼロの割合。売り切れ時刻のデータがないため、機会ロスは推定値です。</li>\n<li>前年比は同じ日付どうし（{{M}}/1〜{{N}}）の比較です。曜日の並びは年で違います（{{WD}}）。</li>\n<li>天気：前年・今年とも、CSVに入っている日別の天気（降水量・最高／最低気温・湿度。全店共通の値）を使います。降水2mm以上を雨の日とします。予報は吹田市の{{FC}}（tenki.jp）で、降水確率50%以上を雨予報として扱います。予想荒利益高＝前年の曜日別平均 ×（雨の影響）× 今年{{N}}日間の前年比。</li>\n<li>祝日（{{HOL}}）は日曜・祝日として扱います。</li>\n<li>店舗：{{SL}}。</li>"};
@@ -1621,7 +1622,7 @@ function renderWx(){
   facts.push(`<b>土曜</b>の荒利益高は平日の <b>${(ST['土'].idx*100).toFixed(0)}%</b>、<b>日曜・祝日</b>は <b>${(ST['日祝'].idx*100).toFixed(0)}%</b>（廃棄率 ${(ST['日祝'].wr*100).toFixed(1)}%、平日 ${(ST['平日'].wr*100).toFixed(1)}%）。`);
   if(isAll()){const s1=catLines('土',R),s2=catLines('日祝',R);facts.push(`カテゴリー別（販売数）：土曜は ${s1.length?s1.join('、'):'大きな差なし'}。日曜・祝日は ${s2.length?s2.join('、'):'大きな差なし'}。`);}
   else{const ss=STORES.map(s=>({s,i:A[s].st['日祝'].idx})).sort((a,b)=>a.i-b.i);facts.push(`日曜・祝日に強い店は ${ss.slice(-2).reverse().map(x=>x.s+'（'+(x.i*100).toFixed(0)+'%）').join('・')}、弱い店は ${ss.slice(0,2).map(x=>x.s+'（'+(x.i*100).toFixed(0)+'%）').join('・')}。`);}
-  facts.push(FFm&&X.chukaBand?`<b>気温</b>が下がると中華まんが売れます（相関 ${X.chukaCorr.toFixed(2)}）。前年は最高${X.chukaBand[0].hi}℃未満の日に1日平均 <b>${Math.round(X.chukaBand[0].avg)}個</b>、${X.chukaBand[2].lo}℃以上の日は ${Math.round(X.chukaBand[2].avg)}個（${NS}店合計）。`:FFm&&X.W.ice?`<b>気温</b>はマチカフェのアイス比率と強く連動（相関 ${X.corr.toFixed(2)}）。`:`<b>気温</b>と厨房の販売数の関係は弱い（相関 ${X.corr.toFixed(2)}）。厨房は天気より曜日で動くカテゴリーです。`);
+  facts.push(FFm&&X.chukaBand?`<b>気温</b>が下がると中華まんが売れます${X.chukaCorr==null?'':`（相関 ${X.chukaCorr.toFixed(2)}）`}。前年は最高${X.chukaBand[0].hi}℃未満の日に1日平均 <b>${Math.round(X.chukaBand[0].avg)}個</b>、${X.chukaBand[2].lo}℃以上の日は ${Math.round(X.chukaBand[2].avg)}個（${NS}店合計）。`:FFm&&X.W.ice?`<b>気温</b>はマチカフェのアイス比率と強く連動（相関 ${X.corr.toFixed(2)}）。`:`<b>気温</b>と厨房の販売数の関係は弱い（相関 ${X.corr.toFixed(2)}）。厨房は天気より曜日で動くカテゴリーです。`);
   {const un=ALLD.meta.wx26.filter(w=>w.rain==null);if(un.length) facts.push(`今年の降水量が未確認の日：${un.map(w=>MO+'/'+w.d).join('・')}（雨の日かどうかは判定していません）。`);}
   {const rd=ALLD.meta.wx26.filter(w=>w.rain>=2);if(rd.length) facts.push(`今年の雨の日：${rd.map(w=>`${MO}/${w.d}（${'日月火水木金土'[new Date(Y,MI,w.d).getDay()]}・${w.rain}mm）`).join('、')}。この日の落ち込みの一部は天気の影響の可能性があります（CSVの天気データ）。`);}
   document.getElementById('wxFacts').innerHTML=facts.map(f=>`<li>${f}</li>`).join('');
@@ -2136,7 +2137,8 @@ async function unlock(pw){
   }
   return JSON.parse(new TextDecoder().decode(plain));
 }
-if(ALLD){boot(ALLD);}
+if(ZDATA){(async()=>{const st=new Blob([b64(ZDATA)]).stream().pipeThrough(new DecompressionStream('gzip'));boot(JSON.parse(await new Response(st).text()));})();}
+else if(ALLD){boot(ALLD);}
 else{
   document.querySelectorAll('[data-locked]').forEach(e=>e.hidden=true);
   const f=document.getElementById('lockForm'),inp=document.getElementById('pw'),msg=document.getElementById('lockMsg'),btn=f.querySelector('button');
