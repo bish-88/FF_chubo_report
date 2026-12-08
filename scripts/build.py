@@ -1,4 +1,4 @@
-import pandas as pd, numpy as np, glob, json, datetime, os, sys
+import sys, pandas as pd, numpy as np, glob, json, datetime, os, sys
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # テスト用：DATA_DIR（CSVの場所）と OUT_FILE（出力先）を環境変数で差し替えられる
 DATA_DIR=os.environ.get('DATA_DIR',os.path.join(ROOT,'data'))
@@ -44,7 +44,7 @@ catmap={'販売）からあげクン他　ホット':'からあげクン','ホ�
 FF=read(RAW['FF'],lambda d:d.CLASS名.map(catmap),'FF')
 KI=read(RAW['厨房'],lambda d:d.SUBCLASS名.where(d.SUBCLASS名.isin(['弁当','惣菜','調理パン'])),'厨房')
 # 店舗はCSVに出てくる店だけ（SNの順）
-STORES=[s for s in SN.values() if s in set(FF.store)|set(KI.store)]
+STORES=[s for s in SN.values() if s in set(FF[(FF.year==Y)&(FF.d<=DIM)].store)|set(KI[(KI.year==Y)&(KI.d<=DIM)].store)]   # その月に今年のデータがある店
 F=float
 # 今年のデータが何日まであるか（FF・厨房で共通の日数）
 N=int(min(FF[(FF.year==Y)&(FF.d<=DIM)].d.max(),KI[(KI.year==Y)&(KI.d<=DIM)].d.max()))
@@ -171,7 +171,7 @@ def dept(df,cats,excl,colors,ff,d0=1,d1=None,light=False,key=None):
         p=a.groupby(['cat','商品名'])[m].sum()
         sd=a.groupby(['cat','商品名','store','d'])[['販売数','廃棄数']].sum(); sd=sd[sd.販売数+sd.廃棄数>0]
         p['sd']=sd.groupby(['cat','商品名']).size(); p['wsd']=sd.assign(z=sd.廃棄数>0).groupby(['cat','商品名']).z.sum()
-        sdr=sd.reset_index(); sdr['we']=[is_we(Y,int(v)) for v in sdr.d]
+        sdr=sd.reset_index(); sdr=sdr if {'cat','商品名','d'}<=set(sdr.columns) else pd.DataFrame(columns=['cat','商品名','store','d','販売数','廃棄数']); sdr['we']=pd.Series([is_we(Y,int(v)) for v in sdr.d],index=sdr.index,dtype=bool)
         p['wwk']=sdr[~sdr.we].groupby(['cat','商品名']).廃棄数.mean(); p['wwe']=sdr[sdr.we].groupby(['cat','商品名']).廃棄数.mean()
         pb=b.groupby('商品名')[m].sum(); pm=mm.groupby('商品名')[m].sum()
         rows=[]; minsold=3 if single else 10
@@ -194,7 +194,7 @@ def dept(df,cats,excl,colors,ff,d0=1,d1=None,light=False,key=None):
         sp=a.groupby(['store','cat','商品名'])[['販売数','廃棄数','廃棄高','荒利益高']].sum()
         dd=a.groupby(['store','cat','商品名','d'])[['販売数','廃棄数']].sum(); dd=dd[dd.販売数+dd.廃棄数>0]
         sp['days']=dd.groupby(['store','cat','商品名']).size()
-        ddr=dd.reset_index(); ddr['we']=[is_we(Y,int(v)) for v in ddr.d]
+        ddr=dd.reset_index(); ddr=ddr if {'store','cat','商品名','d'}<=set(ddr.columns) else pd.DataFrame(columns=['store','cat','商品名','d','販売数','廃棄数']); ddr['we']=pd.Series([is_we(Y,int(v)) for v in ddr.d],index=ddr.index,dtype=bool)
         sp['wwk']=ddr[~ddr.we].groupby(['store','cat','商品名']).廃棄数.mean(); sp['wwe']=ddr[ddr.we].groupby(['store','cat','商品名']).廃棄数.mean()
         sp['wmin']=ddr.groupby(['store','cat','商品名']).廃棄数.min(); sp['zd']=ddr.assign(z=ddr.廃棄数==0).groupby(['store','cat','商品名']).z.sum()
         inc=sp[(sp.廃棄数==0)&(sp.days>=max(min(4,nd),round(nd*0.8)))&(sp.販売数/sp.days>=(4 if ff else 2))]
@@ -285,8 +285,10 @@ D['meta']=dict(N=N,w26=wcount(Y),w25=wcount(LY),fc=FC_ISSUED,Y=Y,LY=LY,MO=MO,DIM
 def wd_of(d): return '月火水木金土日'[DT(Y,d).weekday()]
 PERIODS=[dict(k='all',label='累計',d0=1,d1=N)]
 for w in reversed(D['FF']['ALL']['wk']['weeks']):
+    if w['start']>N: continue   # 翌月だけの週は入れない
     PERIODS.append(dict(k=f"w{w['start']}",label=w['label'],d0=w['start'],d1=min(w['end'],N)))   # 期間ボタンは10月の日だけ（前年比のため）
-for i,pp in enumerate(PERIODS[1:]): pp['tag']='今週' if i==0 else '先週' if i==1 and pp['d1']-pp['d0']+1>=3 else ''   # 3日未満の端の週は「先週」と呼ばない
+_W=PERIODS[1:]; _o=1 if len(_W)>1 and _W[0]['d1']-_W[0]['d0']+1<3 else 0   # 月末の3日未満の週（例：11/30だけ）は「今週」にしない
+for i,pp in enumerate(_W): j=i-_o; pp['tag']='今週' if j==0 else '先週' if j==1 and pp['d1']-pp['d0']+1>=3 else ''   # 3日未満の端の週は「先週」と呼ばない
 for pp in PERIODS:
     pp['n']=pp['d1']-pp['d0']+1; pp['range']=RNG(pp['d0'],pp['d1'])
     pp['first']=wd_of(pp['d0']); pp['last']=wd_of(pp['d1'])
@@ -509,15 +511,29 @@ def clean_nan(o):
     if isinstance(o,list): return [clean_nan(v) for v in o]
     return o
 D=clean_nan(D)
+if os.environ.get('DATA_ONLY'):   # 前の月のデータだけ作るとき（下の「前の月も見られるように」から呼ぶ）
+    json.dump(D,open(os.environ['DATA_ONLY'],'w',encoding='utf-8'),ensure_ascii=False,allow_nan=False); sys.exit(0)
+# 前の月も見られるように：今年のデータが3日以上ある月をそれぞれ作って D['months'] に入れる（画面上の「月」で切り替え）
+import subprocess, tempfile
+_mons=sorted(int(mo) for mo,n in _bym.items() if n>=3 and int(mo)<=MO)[-2:]   # 今の月と前の月（ページが重くなりすぎないように2か月まで）
+D['months']={}
+for mo in _mons:
+    if mo==MO: continue
+    with tempfile.TemporaryDirectory() as td:
+        fp=os.path.join(td,'d.json'); env=dict(os.environ,REPORT_MONTH=str(mo),DATA_ONLY=fp); env.pop('REPORT_PASSWORD',None)
+        subprocess.run([sys.executable,'-W','ignore',os.path.abspath(__file__)],env=env,check=True,stdout=subprocess.DEVNULL)
+        Dm=json.load(open(fp,encoding='utf-8')); Dm['meta']['past']=True; D['months'][str(mo)]=Dm
+D['meta']['monthList']=_mons
 payload=json.dumps(D,ensure_ascii=False,allow_nan=False)
 if PW:
     import base64, secrets, hashlib
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     it=1000000; salt=secrets.token_bytes(16); iv=secrets.token_bytes(12)
     key=hashlib.pbkdf2_hmac('sha256',PW.encode(),salt,it,32)
-    ct=AESGCM(key).encrypt(iv,payload.encode('utf-8'),None)
+    import gzip
+    ct=AESGCM(key).encrypt(iv,gzip.compress(payload.encode('utf-8'),9),None)   # 2か月分で大きいので圧縮してから暗号化（ブラウザで展開）
     e=lambda b:base64.b64encode(b).decode()
-    tpl=tpl.replace('__ENC__',json.dumps({'s':e(salt),'i':e(iv),'c':e(ct),'it':it})); payload='null'
+    tpl=tpl.replace('__ENC__',json.dumps({'s':e(salt),'i':e(iv),'c':e(ct),'it':it,'z':1})); payload='null'
     print('データをパスワードで暗号化しました')
 else:
     tpl=tpl.replace('__ENC__','null')

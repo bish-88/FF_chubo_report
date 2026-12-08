@@ -427,6 +427,7 @@ tr.hotw td{background:color-mix(in srgb,var(--warn-bg) 60%,transparent)}
 
 <header class="band"><div class="band-in">
     <div class="brand" data-locked><span class="eyebrow">RETAIL PERFORMANCE · BI</span><span class="bt" id="brandT">FF・厨房 実績レビュー</span></div>
+    <div class="dept" id="mon" data-locked role="group" aria-label="月の切り替え" hidden></div>
     <div class="dept" id="dept" data-locked role="group" aria-label="部門切り替え"><button data-d="FF" aria-pressed="true">FF</button><button data-d="厨房" aria-pressed="false">厨房</button></div>
   <div class="meta" data-locked id="hdrMeta"></div>
 </div></header>
@@ -733,7 +734,7 @@ let TAB=(()=>{try{const h=(location.hash||'').match(/t=(\w+)/);if(h&&TABS.some(t
 let HICNT=0;
 function tabBar(){
   const el=document.getElementById('tabs');
-  el.innerHTML=TABS.filter(([k])=>k!=='next'||(ALLD&&ALLD.NX)).map(([k,l],i)=>{if(k==='next'&&ALLD&&ALLD.NX)l=ALLD.NX.MO+'月の準備';return [k,l,i];}).map(([k,l,i])=>`<button class="tab" role="tab" data-t="${k}" aria-selected="${k===TAB}"><span class="no">${i+1}</span>${l}${k==='action'&&HICNT?`<span class="cnt" title="優先度「高」の件数">${HICNT}</span>`:''}</button>`).join('');
+  el.innerHTML=TABS.filter(([k])=>k!=='next'||(ALLD&&ALLD.NX&&!ALLD.meta.past)).filter(([k])=>!(ALLD&&ALLD.meta.past&&k==='demand')).map(([k,l],i)=>{if(k==='next'&&ALLD&&ALLD.NX)l=ALLD.NX.MO+'月の準備';return [k,l,i];}).map(([k,l,i])=>`<button class="tab" role="tab" data-t="${k}" aria-selected="${k===TAB}"><span class="no">${i+1}</span>${l}${k==='action'&&HICNT?`<span class="cnt" title="優先度「高」の件数">${HICNT}</span>`:''}</button>`).join('');
   el.querySelectorAll('.tab').forEach(b=>b.onclick=()=>setTab(b.dataset.t));
 }
 function showTab(){document.querySelectorAll('[data-tab]').forEach(e=>e.hidden=e.dataset.tab!==TAB);const pe=document.getElementById('per');if(pe&&PDS())pe.hidden=TAB==='next';}  // 来月の準備では、上の「期間」（今月の週）は使わないので隠す
@@ -745,7 +746,7 @@ function wireGo(root){
 // 先週比の対象週（累計表示のときは最新週とその前の週）
 function wkCmp(){
   const ps=PDS();if(!ps)return null;const wk=ps.filter(p=>p.k!=='all');
-  const ci=PK==='all'?0:wk.findIndex(p=>p.k===PK);if(ci<0||ci+1>=wk.length)return null;
+  const ci=PK==='all'?Math.max(0,wk.findIndex(p=>p.tag==='今週')):wk.findIndex(p=>p.k===PK);if(ci<0||ci+1>=wk.length)return null;   // 累計のときは「今週」の週（月末の1日だけの週は飛ばす）
   const c=wk[ci],p=wk[ci+1];
   // どちらかの週が3日未満（月初の端の週など）なら、先週比は出さない（1日と7日を比べることになるため）
   const nd=w=>{const f=(ALLD.meta.weeks||[]).find(x=>x.k===w.k);return f?f.n:w.n;};if(nd(c)<3||nd(p)<3)return null;
@@ -2090,17 +2091,35 @@ function addCopyButtons(){
 
 document.querySelectorAll('#dept button').forEach(b=>b.onclick=()=>setDept(b.dataset.d));
 const PER=()=>PDS()?CUR().range:`${MO}/1〜${ALLD.meta.N}`;
+let TOKN=null,TOKM=null;
 function fillTokens(){
   const M=ALLD.meta,tk={'{{R}}':PER(),'{{N}}':String(M.N),'{{FC}}':M.fc||'—','{{M}}':String(MO),'{{Y}}':String(Y),'{{LY}}':String(LY),'{{NS}}':String(NS),'{{SL}}':STORES.map(s=>(M.sfull&&M.sfull[s]?M.sfull[s]+'（'+s+'）':s)).join('・'),'{{HOL}}':[...Object.entries(HOL26).map(([d,n])=>Y+'年'+MO+'/'+d+' '+n),...Object.entries(HOL25).map(([d,n])=>LY+'年'+MO+'/'+d+' '+n)].join('、')||'なし','{{WD}}':`${Y}＝${M.w26.first}〜${M.w26.last}（土日祝${M.w26.we}日）／${LY}＝${M.w25.first}〜${M.w25.last}（土日祝${M.w25.we}日）`};
-  const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;
-  while((n=w.nextNode())) if(n.nodeValue.includes('{{')) n.nodeValue=n.nodeValue.replace(/\{\{\w+\}\}/g,x=>tk[x]??x);
-  const mm=document.querySelector('.band .meta');mm.innerHTML=mm.innerHTML.replace(/\{\{\w+\}\}/g,x=>tk[x]??x);
+  // 月を切り替えても入れ直せるように、最初に {{…}} の入った文字の元の形を覚えておく
+  if(!TOKN)TOKN=[];{const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())) if(n.nodeValue.includes('{{')) TOKN.push([n,n.nodeValue]);}   // 新しく入った文字（説明の書き直しなど）も毎回拾う
+  TOKN=TOKN.filter(([n])=>n.isConnected);
+  TOKN.forEach(([n,o])=>n.nodeValue=o.replace(/\{\{\w+\}\}/g,x=>tk[x]??x));
+  const mm=document.querySelector('.band .meta');if(TOKM==null)TOKM=mm.innerHTML;mm.innerHTML=TOKM.replace(/\{\{\w+\}\}/g,x=>tk[x]??x);
+}
+// ===== 月の切り替え（前の月のデータも見られる） =====
+let ROOT=null;
+function monthBar(){
+  const el=document.getElementById('mon'),L=(ROOT&&ROOT.meta.monthList)||[];
+  if(L.length<2){el.hidden=true;return;}
+  el.hidden=false;el.innerHTML=L.map(m=>`<button data-m="${m}" aria-pressed="${m===MO}">${m}月</button>`).join('');
+  el.querySelectorAll('button').forEach(b=>b.onclick=()=>switchMonth(+b.dataset.m));
+}
+function switchMonth(m){
+  const d=m===ROOT.meta.MO?ROOT:(ROOT.months||{})[String(m)];if(!d||m===MO)return;
+  ALLD=d;initMeta();linkPeriods();PK='all';scope='ALL';NXW='all';
+  if(ALLD.meta.past&&(TAB==='demand'||TAB==='next'))TAB='overview';
+  fillTokens();periodBar();monthBar();tabBar();showTab();setDept(DEPT);
 }
 function boot(data){
+  if(!ROOT)ROOT=data;
   ALLD=data;initMeta();linkPeriods();A=ALLD.FF;fillTokens();periodBar();
   document.getElementById('lock')?.remove();
   document.querySelectorAll('[data-locked]').forEach(e=>e.hidden=false);
-  setDept('FF');
+  setDept('FF');monthBar();
   addCopyButtons();
   document.getElementById('actFile').onchange=e=>{const f=e.target.files[0];if(f)actImport(f);e.target.value='';};
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
@@ -2111,6 +2130,10 @@ async function unlock(pw){
   const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
   const k=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b64(ENC.s),iterations:ENC.it,hash:'SHA-256'},key,{name:'AES-GCM',length:256},false,['decrypt']);
   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(ENC.i)},k,b64(ENC.c));
+  if(ENC.z){   // 圧縮されたデータを展開
+    const st=new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return JSON.parse(await new Response(st).text());
+  }
   return JSON.parse(new TextDecoder().decode(plain));
 }
 if(ALLD){boot(ALLD);}

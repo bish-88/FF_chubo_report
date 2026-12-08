@@ -148,9 +148,10 @@ def test_encrypted_build_decrypts():
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     tmp = data()['tmp']; html = build(tmp, os.path.join(tmp, 'enc.html'), pw='test-pass')
     assert 'let ALLD=null' in html
-    e = json.loads(re.search(r'(\{"s": ".*?"it": \d+\})', html).group(1)); b = base64.b64decode
+    import gzip
+    e = json.loads(re.search(r'(\{"s": ".*?"it": \d+, "z": 1\})', html).group(1)); b = base64.b64decode
     key = hashlib.pbkdf2_hmac('sha256', b'test-pass', b(e['s']), e['it'], 32)
-    dec = json.loads(AESGCM(key).decrypt(b(e['i']), b(e['c']), None))
+    dec = json.loads(gzip.decompress(AESGCM(key).decrypt(b(e['i']), b(e['c']), None)))   # 圧縮してから暗号化している
     assert dec == data()['D']
 
 
