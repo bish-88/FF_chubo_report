@@ -17,6 +17,10 @@ def _raw(files):
         if c not in df.columns: df[c]=None
     return df[['年月日','店舗名','CLASS名','SUBCLASS名','商品名']+m+WXC]
 RAW={'FF':_raw(sorted(glob.glob(os.path.join(DATA_DIR,'FF','*.csv')))),'厨房':_raw(sorted(glob.glob(os.path.join(DATA_DIR,'厨房','*.csv'))))}
+# レポートから外す店舗（scripts/exclude_stores.txt）。全店の合計にも入れない
+_exf=os.environ.get('EXCLUDE_STORES_FILE',os.path.join(ROOT,'scripts','exclude_stores.txt'))
+EXCL_STORES={l.strip() for l in open(_exf,encoding='utf-8') if l.strip() and not l.startswith('#')} if os.path.exists(_exf) else set()
+RAW={k:v[~v.店舗名.map(SN).isin(EXCL_STORES)] for k,v in RAW.items()}
 # 対象の月：今年のCSVのうち、3日以上データがある一番新しい月（10月と11月のCSVが両方あれば11月）。
 # 前の月のCSVは data/ に残しておいてよい（週別の前年比トレンドに使う。月の集計には入らない）。
 # 新しい月がまだ1〜2日分しかないときは、前の月のまま（例：10/1〜31＋11/1 なら10月）。REPORT_MONTH で指定もできる

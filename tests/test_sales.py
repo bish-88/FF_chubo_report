@@ -6,7 +6,7 @@ template.html からそのまま取り出して動かし、
 2. 手元に data/ があれば、本物のCSVから別の方法で計算した値
 と照合する。
 """
-import csv, glob, json, os, re, subprocess, sys, tempfile, collections, datetime
+import os, csv, glob, json, os, re, subprocess, sys, tempfile, collections, datetime
 
 MO_ = 10   # 本物のCSVの照合では meta の月に置き換える
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -152,6 +152,7 @@ def test_real_data():
     D = json.loads(re.search(r'let ALLD=(\{.*?\});\n', open(out, encoding='utf-8').read()).group(1)); N = D['meta']['N']
     global MO_; MO_ = D['meta'].get('MO', 10); META.update(D['meta'])
     SN = {'新御堂筋上新田': '上新田', '吹田朝日町': '朝日町', '豊中服部元町一丁目': '元町一', '吹田豊津中学校前': '豊津中', '吹田青山台三丁目': '青山台', '箕面白島二丁目': '白島二', '豊中原田南一丁目': '原田南'}
+    SN = {k: v for k, v in SN.items() if v not in {l.strip() for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts', 'exclude_stores.txt'), encoding='utf-8') if l.strip() and not l.startswith('#')}}   # レポートから外す店舗は除く
     CM = {'販売）からあげクン他　ホット': 'からあげクン', 'ホットＦＦ': 'ホットFF', '常温ＦＦ': '常温FF', '販売）サーマル　常温': 'サーマル常温', '中華まん　什器販売': '中華まん', '販売）マチカフェ': 'マチカフェ'}
     M = ['販売数', '販売高', '廃棄数', '廃棄高', '荒利益高']; num = lambda v: 0.0 if v in ('*', '') else float(v.replace(',', ''))
     n = 0
@@ -162,6 +163,7 @@ def test_real_data():
                 c = CM.get(r['CLASS名']) if dept == 'FF' else (r['SUBCLASS名'] if r['SUBCLASS名'] in ('弁当', '調理パン', '惣菜') else None)
                 k = tuple(r[x] for x in ['年月日', '店舗名', 'SUBCLASS名', '商品名'] + M)
                 if not c or k in seen or all(num(r[x]) == 0 for x in M): continue
+                if r['店舗名'] not in SN: continue
                 seen.add(k); y, d = (lambda s: (lambda y, mo, dd: (y, (datetime.date(y, mo, dd) - datetime.date(y, MO_, 1)).days + 1))(*map(int, s.split('/'))))(r['年月日'])
                 if d < 1: continue   # 前の月の行は月の集計に入らない
                 for met in ['販売高', '荒利益高']:

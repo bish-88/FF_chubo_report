@@ -65,6 +65,12 @@ body{background:var(--bg);color:var(--ink);font-family:var(--f-ui);font-size:13.
 .pb[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
 .pb[aria-pressed="true"] b,.pb[aria-pressed="true"] .r{color:#fff}
 .pb:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.jump{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:-12px}.jump .pl{font-size:11px;color:var(--ink-3);font-weight:600;letter-spacing:.06em;margin-right:4px}
+.jump a.pb{text-decoration:none}
+.totop{position:fixed;right:14px;bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:40;font:inherit;font-size:12.5px;font-weight:700;background:var(--band);color:var(--band-ink);border:0;border-radius:999px;padding:9px 14px;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer}
+.sec{scroll-margin-top:12px}
+#tMk td.name{width:34%;min-width:150px;max-width:260px}
+@media (max-width:640px){#tMk{table-layout:fixed;min-width:620px!important}#tMk th:first-child,#tMk td.name{width:130px;min-width:0;max-width:none;font-size:11.5px;white-space:normal;word-break:break-all}#tMk th,#tMk td{padding-inline:7px}#tMk th:not(:first-child){width:auto}}
 .nxw{display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none;margin:0 0 12px}.nxw::-webkit-scrollbar{display:none}.nxw .pl{font-size:11px;color:var(--ink-3);font-weight:600;letter-spacing:.06em;margin-right:4px;white-space:nowrap}
 .kpi .row.wk{font-size:11px}
 .vs .kpi .diff{font-family:var(--f-num);font-variant-numeric:tabular-nums;font-size:17px;font-weight:700;line-height:1.3}
@@ -435,6 +441,8 @@ tr.hotw td{background:color-mix(in srgb,var(--warn-bg) 60%,transparent)}
 
 <section class="lock" id="lock" hidden><form class="lock-in" id="lockForm" autocomplete="off"><h1>FF・厨房 実績レビュー</h1><p>このレポートは関係者限定です。パスワードを入力してください。</p><label for="pw">パスワード</label><input id="pw" type="password" inputmode="numeric" required><button type="submit">開く</button><p class="lock-msg" id="lockMsg" role="alert"></p><p class="lock-foot">Made by Biswash</p></form></section>
 <main class="wrap" data-locked>
+  <nav class="jump" id="jump" aria-label="このタブの中身"></nav>
+  <button class="totop" id="toTop" type="button" hidden aria-label="このタブの目次へ戻る">▲ 目次</button>
   <!-- ===== TAB 1 総合 ===== -->
   <section class="sec" data-tab="overview">
     <div class="sh"><span class="lbl">SUMMARY</span><h2 id="scopeTitle"></h2><p id="sumNote">荒利益高は廃棄控除後。前年比＝前年の同じ日付との比較。先週比＝1日あたりで比較。目標（予算）データはないため目標比は表示しません。</p></div>
@@ -559,7 +567,7 @@ tr.hotw td{background:color-mix(in srgb,var(--warn-bg) 60%,transparent)}
     <div class="sh"><span class="lbl">MAKE</span><h2>単品別 作成数・販売率・廃棄率</h2><p id="mkSub"></p></div>
     <div class="flt"><div class="grp"><span>単位</span><div class="seg seg-lg" id="segMk" role="tablist" aria-label="月・週・曜日の切り替え"><button aria-pressed="true" data-k="month">月</button><button aria-pressed="false" data-k="week">週</button><button aria-pressed="false" data-k="dow">曜日</button></div></div><div class="grp" id="mkSel"></div></div>
     <div class="flt"><div class="grp" id="mkCat"></div></div>
-    <div class="tw"><table id="tMk" class="sortable" style="min-width:860px"></table></div>
+    <div class="tw"><table id="tMk" class="sortable" style="min-width:680px"></table></div>
     <p class="datanote" id="mkNote">作成数＝販売数＋廃棄数　販売率＝販売数 ÷ 作成数　廃棄率＝廃棄数 ÷ 作成数　加重平均＝販売高 ÷ 販売数（1個あたりの平均の売価）。見出しを押すと並べ替えます。</p>
   </section>
 
@@ -1895,8 +1903,20 @@ function drawMk(){
   document.querySelectorAll('#tMk th[data-sk]').forEach(th=>{const go=()=>{const kk=th.dataset.sk;MKS=MKS.k===kk?{k:kk,dir:-MKS.dir}:{k:kk,dir:kk==='name'?1:-1};drawMk();};th.onclick=go;th.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go();}};});
   labelTables();
 }
+// ===== このタブの中身（目次）：スマホで下まで長いので、見出しを押すとその場所へ移動 =====
+function jumpBar(){
+  const el=document.getElementById('jump');if(!el)return;
+  const S=[...document.querySelectorAll(`.sec[data-tab="${TAB}"]`)].filter(x=>!x.hidden&&x.offsetParent!==null&&x.querySelector('.sh h2'));
+  if(S.length<2){el.hidden=true;el.innerHTML='';return;}
+  el.hidden=false;
+  el.innerHTML='<span class="pl">このページ</span>'+S.map((x,i)=>{if(!x.id)x.id=`sec-${TAB}-${i}`;const h=x.querySelector('.sh h2'),t=h.id==='scopeTitle'?'サマリー':h.textContent.replace(/（[^）]*）/g,'').replace(/　.*$/,'').trim();return `<a class="pb" href="#${x.id}" data-id="${x.id}"><b>${t}</b></a>`;}).join('');
+  el.querySelectorAll('a').forEach(a=>a.onclick=e=>{e.preventDefault();document.getElementById(a.dataset.id).scrollIntoView({behavior:'smooth',block:'start'});});
+}
+(()=>{const b=document.getElementById('toTop');if(!b)return;
+  b.onclick=()=>{const j=document.getElementById('jump');(j&&!j.hidden?j:document.body).scrollIntoView({behavior:'smooth',block:'start'});};
+  addEventListener('scroll',()=>{const j=document.getElementById('jump');b.hidden=!(j&&!j.hidden)||scrollY<700;},{passive:true});})();
 function draw(){
-  charts.forEach(c=>c.destroy());charts=[];base();
+  charts.forEach(c=>c.destroy());charts=[];base();setTimeout(jumpBar,0);
   // 表示中のタブのグラフだけ描く（タブを切り替えたときに draw が呼ばれる）。隠れたタブのグラフは作らない
   const on=t=>TAB===t;
   if(on('next'))drawNext();

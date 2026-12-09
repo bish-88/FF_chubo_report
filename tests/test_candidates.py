@@ -3,7 +3,7 @@
 python3 tests/test_candidates.py で実行（pytest でも動く）。
 最後に、手元に data/ があれば、本物のCSVから別の方法で計算し直して全候補の実績値と試算を照合する。
 """
-import csv, datetime, glob, math, os, sys, collections
+import os, csv, datetime, glob, math, os, sys, collections
 import pandas as pd
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -136,6 +136,7 @@ def test_real_data_reproduces():
     D = json.loads(re.search(r'let ALLD=(\{.*?\});\n', open(out, encoding='utf-8').read()).group(1))
     global MO_; MO_ = D['meta'].get('MO', 10)
     SN = {'新御堂筋上新田': '上新田', '吹田朝日町': '朝日町', '豊中服部元町一丁目': '元町一', '吹田豊津中学校前': '豊津中', '吹田青山台三丁目': '青山台', '箕面白島二丁目': '白島二', '豊中原田南一丁目': '原田南'}
+    SN = {k: v for k, v in SN.items() if v not in {l.strip() for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts', 'exclude_stores.txt'), encoding='utf-8') if l.strip() and not l.startswith('#')}}   # レポートから外す店舗は除く
     CM = {'販売）からあげクン他　ホット': 'からあげクン', 'ホットＦＦ': 'ホットFF', '常温ＦＦ': '常温FF', '販売）サーマル　常温': 'サーマル常温', '中華まん　什器販売': '中華まん', '販売）マチカフェ': 'マチカフェ'}
     num = lambda v: 0.0 if v in ('*', '') else float(v.replace(',', ''))
     cl = lambda n: ' '.join(n.replace('●', '').replace('　', ' ').split())
@@ -146,6 +147,7 @@ def test_real_data_reproduces():
             for r in csv.DictReader(open(f, encoding='cp932')):
                 cat = CM.get(r['CLASS名']) if dept == 'FF' else (r['SUBCLASS名'] if r['SUBCLASS名'] in ('弁当', '調理パン', '惣菜') else None)
                 if not cat: continue
+                if r['店舗名'] not in SN: continue
                 k = tuple(r[c] for c in ['年月日', '店舗名', 'SUBCLASS名', '商品名'] + M)
                 if k in seen or all(num(r[c]) == 0 for c in M): continue
                 seen.add(k); y, d = (lambda s: (lambda y, mo, dd: (y, (datetime.date(y, mo, dd) - datetime.date(y, MO_, 1)).days + 1))(*map(int, s.split('/'))))(r['年月日'])
