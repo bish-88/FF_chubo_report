@@ -334,6 +334,16 @@ def wtrend(raw,catfn,cats,excl=()):
                              miss=[c for c in cats if c not in cs]))
         out[sc]=rows
     return out
+# 単品×店舗×日（今年）：画面の「単品別 作成数・販売率・廃棄率」で、月・週・曜日ごとに足し合わせる。行＝[単品の番号, 店舗の番号, 日, 販売数, 廃棄数, 販売高, 廃棄高]
+def pdays(df,cats):
+    x=df[(df.year==Y)&(df.d<=N)&df.cat.isin(cats)].assign(nm=lambda z:z.商品名.map(lambda n:clean(str(n))))
+    g=x.groupby(['cat','nm','store','d'])[['販売数','廃棄数','販売高','廃棄高']].sum().reset_index()
+    g=g[(g.販売数!=0)|(g.廃棄数!=0)|(g.販売高!=0)]
+    keys=list(dict.fromkeys(zip(g.cat,g.nm))); ki={k:i for i,k in enumerate(keys)}; si={s:i for i,s in enumerate(STORES)}
+    R=lambda v:int(round(v)) if abs(v-round(v))<1e-9 else F(v)
+    return dict(names=[n for c,n in keys],cats=[c for c,n in keys],
+                rows=[[ki[(c,n)],si[st],int(d),R(a),R(b),R(e),R(f)] for c,n,st,d,a,b,e,f in zip(g.cat,g.nm,g.store,g.d,g.販売数,g.廃棄数,g.販売高,g.廃棄高)])
+D['FF']['pdays']=pdays(FF,FFC); D['厨房']['pdays']=pdays(KI,['弁当','調理パン','惣菜'])
 D['WTR']={'FF':wtrend(RAW['FF'],lambda d:d.CLASS名.map(catmap),FFC,['マチカフェ']),
           '厨房':wtrend(RAW['厨房'],lambda d:d.SUBCLASS名.where(d.SUBCLASS名.isin(['弁当','惣菜','調理パン'])),['弁当','調理パン','惣菜'])}
 # ===== 来月の準備（前年の来月の実績） =====

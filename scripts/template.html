@@ -555,6 +555,14 @@ tr.hotw td{background:color-mix(in srgb,var(--warn-bg) 60%,transparent)}
     <div class="tw"><table id="tProd" style="min-width:1180px"></table></div>
   </section>
 
+  <section class="sec" data-tab="sku" id="mkSec">
+    <div class="sh"><span class="lbl">MAKE</span><h2>単品別 作成数・販売率・廃棄率</h2><p id="mkSub"></p></div>
+    <div class="flt"><div class="grp"><span>単位</span><div class="seg seg-lg" id="segMk" role="tablist" aria-label="月・週・曜日の切り替え"><button aria-pressed="true" data-k="month">月</button><button aria-pressed="false" data-k="week">週</button><button aria-pressed="false" data-k="dow">曜日</button></div></div><div class="grp" id="mkSel"></div></div>
+    <div class="flt"><div class="grp" id="mkCat"></div></div>
+    <div class="tw"><table id="tMk" class="sortable" style="min-width:860px"></table></div>
+    <p class="datanote" id="mkNote">作成数＝販売数＋廃棄数　販売率＝販売数 ÷ 作成数　廃棄率＝廃棄数 ÷ 作成数　加重平均＝販売高 ÷ 販売数（1個あたりの平均の売価）。見出しを押すと並べ替えます。</p>
+  </section>
+
   <!-- ===== TAB 5 店舗別 ===== -->
   <section class="sec" data-tab="store" id="storeCmp">
     <div class="sh"><span class="lbl">PERFORMANCE</span><h2>店舗別 パフォーマンス比較</h2><p id="scSub"></p></div>
@@ -1852,11 +1860,47 @@ function drawNext(){
     P.map((r,i)=>{const noW=DEPT==='FF'&&r.cat==='マチカフェ',w=r.wr==null?null:r.wr*100;return `<tr><td class="num">${i+1}</td><td>${r.cat}</td><td>${r.name}</td><td class="num">${n0(r.sold)}</td><td class="num">${days?(r.sold/days/(isAll()?NS:1)).toFixed(1):'—'}${isAll()?'<small>／店</small>':''}</td><td class="num">${yen(r.amt)}</td>${wk?'':`<td class="num">${yen(r.gp)}</td>`}<td class="num">${noW?'—':n0(r.w)}</td><td class="num"${!noW&&w>=4?' style="color:var(--bad);font-weight:700"':''}>${noW||w==null?'—':w.toFixed(1)+'%'}</td></tr>`;}).join('')+'</tbody>';
   labelTables();
 }
+// ===== 単品別 作成数・販売率・廃棄率（月・週・曜日で切り替え） =====
+let MKM='month',MKW=null,MKD=1,MKC='all',MKS={k:'mk',dir:-1};
+function drawMk(){
+  const PD=ALLD[DEPT]&&ALLD[DEPT].pdays,sec=document.getElementById('mkSec');if(!PD){sec.hidden=true;return;}
+  const N=ALLD.meta.N,WD='日月火水木金土',wd=d=>new Date(Y,MO-1,d).getDay(),rng=(a,b)=>{const r=[];for(let d=a;d<=b;d++)r.push(d);return r;};
+  const W=(PDS()||[]).filter(p=>p.k!=='all');if(!W.some(p=>p.k===MKW))MKW=(W.find(p=>p.tag==='今週')||W[0]||{}).k||null;
+  let days,lab;
+  if(MKM==='week'&&MKW){const w=W.find(p=>p.k===MKW);days=rng(w.d0,w.d1);lab=`${w.tag||w.label}（${w.range}）`;}
+  else if(MKM==='dow'){days=rng(1,N).filter(d=>wd(d)===MKD);lab=`${WD[MKD]}曜日`;}
+  else{days=rng(1,N);lab=`${MO}/1〜${N}`;}
+  const sel=document.getElementById('mkSel');
+  sel.innerHTML=MKM==='week'?W.map(p=>`<button class="pb" data-w="${p.k}" aria-pressed="${p.k===MKW}"><b>${p.tag||p.label}</b><span class="r">${p.range}</span></button>`).join('')
+    :MKM==='dow'?[1,2,3,4,5,6,0].map(i=>`<button class="pb" data-d="${i}" aria-pressed="${i===MKD}"><b>${WD[i]}</b><span class="r">${rng(1,N).filter(d=>wd(d)===i).length}日</span></button>`).join(''):'';
+  sel.querySelectorAll('.pb').forEach(b=>b.onclick=()=>{if(b.dataset.w)MKW=b.dataset.w;else MKD=+b.dataset.d;drawMk();});
+  document.querySelectorAll('#segMk button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===MKM));
+  const cats=A.cats.filter(c=>!A.excl.includes(c));if(MKC!=='all'&&!cats.includes(MKC))MKC='all';
+  document.getElementById('mkCat').innerHTML='<span>カテゴリー</span>'+['all',...cats].map(c=>`<button class="pb" data-c="${c}" aria-pressed="${c===MKC}"><b>${c==='all'?'すべて':c}</b></button>`).join('');
+  document.querySelectorAll('#mkCat .pb').forEach(b=>b.onclick=()=>{MKC=b.dataset.c;drawMk();});
+  const si=isAll()?-1:STORES.indexOf(scope),ds=new Set(days),agg=new Map();
+  for(const [pi,s,d,q,w,a,wy] of PD.rows){
+    if(si>=0&&s!==si)continue;if(!ds.has(d))continue;const c=PD.cats[pi];if(A.excl.includes(c)||(MKC!=='all'&&c!==MKC))continue;
+    const o=agg.get(pi)||{name:PD.names[pi],cat:c,q:0,w:0,a:0,wy:0};o.q+=q;o.w+=w;o.a+=a;o.wy+=wy;agg.set(pi,o);}
+  const fin=o=>Object.assign(o,{mk:o.q+o.w,avg:o.q?o.a/o.q:null,sr:(o.q+o.w)?o.q/(o.q+o.w)*100:null,wr:(o.q+o.w)?o.w/(o.q+o.w)*100:null});
+  const R=[...agg.values()].map(fin).filter(o=>o.mk>0||o.a);
+  const T=fin(R.reduce((t,o)=>({name:'合計',cat:'',q:t.q+o.q,w:t.w+o.w,a:t.a+o.a,wy:t.wy+o.wy}),{name:'合計',cat:'',q:0,w:0,a:0,wy:0}));
+  const k=MKS.k;R.sort((x,y)=>k==='name'?MKS.dir*x.name.localeCompare(y.name,'ja'):MKS.dir*(((x[k]??-1))-((y[k]??-1))));
+  const nm=isAll()?`全店（${NS}店舗合計）`:scope;
+  document.getElementById('mkSub').textContent=`${nm}・${DEPT}　${Y}年 ${lab}・${days.length}日分　${A.excl.length?A.excl.join('・')+'除く':''}`;
+  const H=[['name','商品名'],['avg','加重平均'],['mk','作成数'],['amt','販売高'],['wy','廃棄高'],['sr','販売率'],['wr','廃棄率']];
+  const pc=v=>v==null?'—':v.toFixed(1)+'%',row=(o,t)=>`<tr${t?' style="font-weight:700;background:var(--accent-soft)"':''}><td class="l name">${o.name}${o.cat&&MKC==='all'?`<span class="c">${o.cat}</span>`:''}</td><td class="num">${o.avg==null?'—':yen(o.avg)}</td><td class="num">${n0(o.mk)}</td><td class="num">${yen(o.a)}</td><td class="num">${yen(o.wy)}</td><td class="num">${pc(o.sr)}</td><td class="num"${o.wr>=4?' style="color:var(--bad);font-weight:700"':''}>${pc(o.wr)}</td></tr>`;
+  document.getElementById('tMk').innerHTML=`<thead><tr>${H.map(([kk,l])=>`<th${kk==='name'?' class="l"':''} data-sk="${kk==='amt'?'a':kk}" tabindex="0" aria-sort="${MKS.k===(kk==='amt'?'a':kk)?(MKS.dir>0?'ascending':'descending'):'none'}">${l}</th>`).join('')}</tr></thead><tbody>`+
+    (R.length?row(T,1)+R.map(o=>row(o)).join(''):`<tr><td class="l" colspan="7">この期間のデータはありません。</td></tr>`)+'</tbody>';
+  document.querySelectorAll('#tMk th[data-sk]').forEach(th=>{const go=()=>{const kk=th.dataset.sk;MKS=MKS.k===kk?{k:kk,dir:-MKS.dir}:{k:kk,dir:kk==='name'?1:-1};drawMk();};th.onclick=go;th.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go();}};});
+  labelTables();
+}
 function draw(){
   charts.forEach(c=>c.destroy());charts=[];base();
   // 表示中のタブのグラフだけ描く（タブを切り替えたときに draw が呼ばれる）。隠れたタブのグラフは作らない
   const on=t=>TAB===t;
   if(on('next'))drawNext();
+  if(on('sku'))drawMk();
   if(on('demand'))drawWx();else{wxCharts.forEach(c=>c.destroy());wxCharts=[];}
   const S=A[scope],ly=css('--ly'),ty=css('--ty'),bad=css('--bad');
   if(on('sales')){
@@ -2003,7 +2047,7 @@ function draw(){
   if(on('store')&&A.stores)drawStoreRank();
 }
 function seg(id,set){document.querySelectorAll('#'+id+' button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#'+id+' button').forEach(x=>x.setAttribute('aria-pressed',x===b));set(b.dataset.k);draw()})}
-let GRAIN='day';seg('segGrain',k=>GRAIN=k);seg('segYt',k=>YTM=k);seg('segYtMet',k=>YTK=k);seg('segDow',k=>{DOWK=k;renderDow();});seg('segMix',k=>mixK=k);seg('segMet',k=>{MK=k;renderSalesTop();});seg('segWaste',k=>wasteK=k);seg('segSc',k=>SCM=k);seg('segNxG',k=>NXG=k);
+let GRAIN='day';seg('segGrain',k=>GRAIN=k);seg('segYt',k=>YTM=k);seg('segYtMet',k=>YTK=k);seg('segDow',k=>{DOWK=k;renderDow();});seg('segMix',k=>mixK=k);seg('segMet',k=>{MK=k;renderSalesTop();});seg('segWaste',k=>wasteK=k);seg('segSc',k=>SCM=k);seg('segNxG',k=>NXG=k);seg('segMk',k=>MKM=k);
 
 // ===== コピー機能（PowerPoint・Excel貼り付け用） =====
 const ICON='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>';
@@ -2111,7 +2155,7 @@ function monthBar(){
 }
 function switchMonth(m){
   const d=m===ROOT.meta.MO?ROOT:(ROOT.months||{})[String(m)];if(!d||m===MO)return;
-  ALLD=d;initMeta();linkPeriods();PK='all';scope='ALL';NXW='all';
+  ALLD=d;initMeta();linkPeriods();PK='all';scope='ALL';NXW='all';MKW=null;
   if(ALLD.meta.past&&(TAB==='demand'||TAB==='next'))TAB='overview';
   fillTokens();periodBar();monthBar();tabBar();showTab();setDept(DEPT);
 }
