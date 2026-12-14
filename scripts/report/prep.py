@@ -32,7 +32,7 @@ M = ['販売数', '販売高', '廃棄数', '廃棄高', '荒利益高']
 def month_rows(dp, years):
     df = pd.concat([pd.read_csv(f, encoding='cp932', dtype=str) for f in glob.glob(os.path.join(ROOT, 'data', dp, '*.csv'))]).drop_duplicates()
     dt = pd.to_datetime(df.年月日)
-    return df[dt.dt.year.isin(years) & (dt.dt.month == m['MO'])].copy()
+    return df[dt.dt.year.isin(years) & (dt.dt.month == m['MO']) & df.店舗名.map(SN).isin(m['stores'])].copy()   # レポートの店舗だけ（外した店・ほかの店は使わない）
 D['ncd'] = {}
 for dp in ['FF', '厨房']:
     df = month_rows(dp, [m['Y']])
